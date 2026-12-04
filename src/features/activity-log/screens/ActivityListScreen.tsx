@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { View, FlatList, ActivityIndicator, Alert } from "react-native";
+import { View, FlatList, ActivityIndicator, Alert, Platform } from "react-native";
 import { AppCard, AppText, AppButton } from "../../../components";
-import { COLORS, SPACING } from "../../../theme";
+import { COLORS, SPACING, useAppTheme } from "../../../theme";
 import { activityRepo, Activity } from "../activityRepo";
 import { formatTime, formatMinutes } from "../../../utils/format";
 
+const CLOCK_FONT_FAMILY = Platform.OS === "ios" ? "Menlo" : "monospace";
+
 export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) => void }) {
+  const { responsive } = useAppTheme();
   const [items, setItems] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -68,13 +71,28 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
       refreshing={refreshing}
       ListHeaderComponent={
         <View>
-          <AppCard backgroundColor={COLORS.accent}>
-            <AppText variant="caption" weight="bold">HÔM NAY BẠN ĐÃ VẬN ĐỘNG</AppText>
-            <AppText variant="hero" weight="bold">{formatMinutes(total)}</AppText>
-            <AppText weight="600">{items.length} lần ghi</AppText>
+          <AppCard borderColor={COLORS.border}>
+            <AppText variant="caption" weight="bold" color={COLORS.textMuted}>
+              HÔM NAY BẠN ĐÃ VẬN ĐỘNG
+            </AppText>
+            <AppText
+              variant="hero"
+              weight="bold"
+              color={COLORS.textPrimary}
+              style={{
+                fontFamily: CLOCK_FONT_FAMILY,
+                fontVariant: ["tabular-nums"],
+                marginVertical: SPACING.xs,
+              }}
+            >
+              {formatMinutes(total)}
+            </AppText>
+            <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>
+              {items.length} lần ghi
+            </AppText>
           </AppCard>
           {error && (
-            <AppCard backgroundColor={COLORS.dangerLight} style={{ gap: SPACING.sm }}>
+            <AppCard backgroundColor={COLORS.dangerLight} borderColor={COLORS.danger} style={{ gap: SPACING.sm }}>
               <AppText color={COLORS.danger} weight="600">{error}</AppText>
               <AppButton title="Thử lại" variant="outline" onPress={() => reload()} />
             </AppCard>
@@ -89,21 +107,37 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
         ) : undefined
       }
       renderItem={({ item }) => (
-        <AppCard
-          accessible
-          accessibilityRole="button"
-          accessibilityHint="Chạm để sửa"
-          onTouchEnd={() => {}}
-          style={{ flexDirection: "row", alignItems: "center", gap: SPACING.md }}
-        >
-          <View style={{ flex: 1, gap: SPACING.xs }}>
-            <AppText variant="heading" weight="bold">{item.durationMinutes} phút</AppText>
-            <AppText color={COLORS.textSecondary}>Lúc {formatTime(item.occurredAt)}</AppText>
-            {item.note ? <AppText>{item.note}</AppText> : null}
-          </View>
-          <View style={{ gap: SPACING.sm }}>
-            <AppButton title="Sửa" variant="outline" onPress={() => onEdit?.(item)} />
-            <AppButton title="Xóa" variant="danger" onPress={() => confirmRemove(item)} />
+        <AppCard>
+          <View
+            style={{
+              flexDirection: responsive.useTwoColumnRow ? "row" : "column",
+              alignItems: responsive.useTwoColumnRow ? "center" : "stretch",
+              gap: SPACING.md,
+            }}
+          >
+            <View style={{ flex: 1, gap: SPACING.xs }}>
+              <AppText variant="heading" weight="bold" color={COLORS.textPrimary}>
+                {item.durationMinutes} phút
+              </AppText>
+              <AppText variant="bodySmall" color={COLORS.textSecondary}>
+                Lúc {formatTime(item.occurredAt)}
+              </AppText>
+              {item.note ? <AppText color={COLORS.textPrimary}>{item.note}</AppText> : null}
+            </View>
+            <View style={{ flexDirection: "row", gap: SPACING.sm }}>
+              <AppButton
+                title="Sửa"
+                variant="outline"
+                onPress={() => onEdit?.(item)}
+                style={{ minWidth: 80 }}
+              />
+              <AppButton
+                title="Xóa"
+                variant="danger"
+                onPress={() => confirmRemove(item)}
+                style={{ minWidth: 80 }}
+              />
+            </View>
           </View>
         </AppCard>
       )}

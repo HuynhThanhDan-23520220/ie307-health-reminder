@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
-import { COLORS, RADIUS, SPACING } from '../../../theme';
+import { COLORS, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING, useAppTheme } from '../../../theme';
 import { useAuth } from '../../auth/hooks/useAuth';
 import {
   ReminderSchedule,
@@ -28,9 +28,11 @@ async function loadReminders() {
 
 const DAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']; // index + 1 = isoDay
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const CLOCK_FONT_FAMILY = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
 export const RemindersScreen: React.FC = () => {
   const { user } = useAuth();
+  const { responsive } = useAppTheme();
   const [items, setItems] = useState<ReminderSchedule[]>([]);
   const [time, setTime] = useState('09:00');
   const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5]);
@@ -110,54 +112,129 @@ export const RemindersScreen: React.FC = () => {
     <ScreenContainer>
       {needExactAlarm && (
         <AppCard>
-          <AppText variant="bodySmall" color={COLORS.textSecondary}>
+          <AppText variant="bodySmall" color={COLORS.textSecondary} style={styles.noticeSpacing}>
             Android chưa cho phép “Báo thức & lời nhắc”, thông báo có thể đến trễ vài phút.
           </AppText>
           <AppButton title="Mở cài đặt" variant="outline" onPress={() => void openExactAlarmSettings()} />
         </AppCard>
       )}
 
-      <AppCard>
-        <AppText variant="subtitle" weight="bold">Tạo lịch nhắc mới</AppText>
+      <AppCard borderColor={COLORS.border}>
+        <AppText variant="subtitle" weight="bold" color={COLORS.textPrimary}>
+          Tạo lịch nhắc mới
+        </AppText>
+        <AppText variant="caption" color={COLORS.textSecondary} style={styles.fieldHint}>
+          Giờ địa phương (HH:mm)
+        </AppText>
         <TextInput
+          accessibilityLabel="Giờ nhắc (HH:mm)"
           value={time}
           onChangeText={setTime}
           placeholder="HH:mm"
+          placeholderTextColor={COLORS.textMuted}
           keyboardType="numbers-and-punctuation"
           maxLength={5}
+          maxFontSizeMultiplier={1.4}
           style={styles.input}
         />
+        <AppText variant="caption" color={COLORS.textSecondary} style={styles.fieldHint}>
+          Ngày lặp trong tuần
+        </AppText>
         <View style={styles.dayRow}>
           {DAY_LABELS.map((label, i) => {
             const d = i + 1;
             const active = days.includes(d);
             return (
-              <Pressable key={d} onPress={() => toggleDay(d)} style={[styles.day, active && styles.dayActive]}>
-                <AppText color={active ? COLORS.textOnPrimary : COLORS.textPrimary}>{label}</AppText>
+              <Pressable
+                key={d}
+                onPress={() => toggleDay(d)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`Ngày ${label}`}
+                style={[styles.day, active && styles.dayActive]}
+              >
+                <AppText
+                  variant="bodySmall"
+                  weight="bold"
+                  color={active ? COLORS.textOnPrimary : COLORS.textPrimary}
+                >
+                  {label}
+                </AppText>
               </Pressable>
             );
           })}
         </View>
-        <AppButton title="Lưu lịch nhắc" onPress={onCreate} loading={busy} />
-        <AppButton
-          title="Nhắc thử sau 10 giây"
-          variant="outline"
-          onPress={() => run(() => scheduleTestReminder(user.id))}
-        />
-        {message && <AppText variant="bodySmall" color={COLORS.accent}>{message}</AppText>}
+        <View style={styles.formButtons}>
+          <AppButton title="Lưu lịch nhắc" variant="primary" onPress={onCreate} loading={busy} />
+          <AppButton
+            title="Nhắc thử sau 10 giây"
+            variant="outline"
+            disabled={busy}
+            onPress={() => run(() => scheduleTestReminder(user.id))}
+          />
+        </View>
+        {message && (
+          <AppText variant="bodySmall" weight="600" color={COLORS.primary} style={styles.messageText} accessibilityLiveRegion="polite">
+            {message}
+          </AppText>
+        )}
       </AppCard>
 
       {items.map((item) => (
-        <AppCard key={item.id}>
-          <AppText variant="subtitle" weight="bold">
-            {item.local_time.slice(0, 5)} {item.enabled ? '' : '(đang tắt)'}
+        <AppCard
+          key={item.id}
+          borderColor={item.enabled ? COLORS.border : COLORS.divider}
+        >
+          <View style={styles.itemHeader}>
+            <AppText
+              variant="heading"
+              weight="bold"
+              color={item.enabled ? COLORS.textPrimary : COLORS.textMuted}
+              maxFontSizeMultiplier={1.4}
+              style={styles.itemTime}
+            >
+              {item.local_time.slice(0, 5)}
+            </AppText>
+            <View
+              style={[
+                styles.statusBadge,
+                item.enabled ? styles.statusBadgeOn : styles.statusBadgeOff,
+              ]}
+            >
+              <AppText
+                variant="caption"
+                weight="bold"
+                color={item.enabled ? COLORS.primary : COLORS.textMuted}
+              >
+                {item.enabled ? 'Đang bật' : 'Đang tắt'}
+              </AppText>
+            </View>
+          </View>
+
+          <AppText variant="bodySmall" color={COLORS.textSecondary} style={styles.daysSummary}>
+            Lặp: {item.days_of_week.map((d) => DAY_LABELS[d - 1]).join(', ')}
           </AppText>
-          <AppText variant="bodySmall" color={COLORS.textSecondary}>
-            {item.days_of_week.map((d) => DAY_LABELS[d - 1]).join(', ')}
-          </AppText>
-          <View style={styles.actions}>
-            <AppButton title={item.enabled ? 'Tắt' : 'Bật'} variant="outline" onPress={() => onToggle(item)} disabled={busy} />
-            <AppButton title="Xóa" variant="danger" onPress={() => onDelete(item)} disabled={busy} />
+
+          <View
+            style={[
+              styles.actions,
+              { flexDirection: responsive.useTwoColumnRow ? 'row' : 'column' },
+            ]}
+          >
+            <AppButton
+              title={item.enabled ? 'Tắt' : 'Bật'}
+              variant="outline"
+              onPress={() => onToggle(item)}
+              disabled={busy}
+              style={styles.actionButton}
+            />
+            <AppButton
+              title="Xóa"
+              variant="danger"
+              onPress={() => onDelete(item)}
+              disabled={busy}
+              style={styles.actionButton}
+            />
           </View>
         </AppCard>
       ))}
@@ -166,24 +243,87 @@ export const RemindersScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  noticeSpacing: {
+    marginBottom: SPACING.sm,
+  },
+  fieldHint: {
+    marginTop: SPACING.md,
+    marginBottom: SPACING.xs,
+  },
   input: {
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADIUS.sm,
-    padding: SPACING.md,
-    marginVertical: SPACING.md,
-    fontSize: 18,
+    backgroundColor: COLORS.surface,
+    color: COLORS.textPrimary,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    minHeight: MIN_TOUCH_TARGET_SIZE,
+    fontSize: 22,
+    fontWeight: '700',
+    fontFamily: CLOCK_FONT_FAMILY,
+    fontVariant: ['tabular-nums'],
   },
-  dayRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginBottom: SPACING.md },
+  dayRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+    marginBottom: SPACING.lg,
+  },
   day: {
-    minWidth: 44,
-    minHeight: 44,
+    minWidth: MIN_TOUCH_TARGET_SIZE,
+    minHeight: MIN_TOUCH_TARGET_SIZE,
+    paddingHorizontal: SPACING.sm,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: RADIUS.full,
     borderWidth: 1,
     borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
   },
-  dayActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  actions: { flexDirection: 'row', gap: SPACING.sm, marginTop: SPACING.sm },
+  dayActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  formButtons: {
+    gap: SPACING.sm,
+  },
+  messageText: {
+    marginTop: SPACING.md,
+  },
+  itemHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  itemTime: {
+    fontFamily: CLOCK_FONT_FAMILY,
+    fontVariant: ['tabular-nums'],
+  },
+  statusBadge: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+  },
+  statusBadgeOn: {
+    backgroundColor: COLORS.primaryLight,
+    borderColor: COLORS.primarySoft,
+  },
+  statusBadgeOff: {
+    backgroundColor: COLORS.surfaceMuted,
+    borderColor: COLORS.divider,
+  },
+  daysSummary: {
+    marginTop: SPACING.xs,
+    marginBottom: SPACING.md,
+  },
+  actions: {
+    gap: SPACING.sm,
+  },
+  actionButton: {
+    flex: 1,
+  },
 });

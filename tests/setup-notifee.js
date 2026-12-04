@@ -1,3 +1,4 @@
+/* global jest */
 // [TV4] Notifee là native module → khi chạy Jest dùng bản giả lập tự viết.
 // (Bản jest-mock.js có sẵn của Notifee viết bằng ESM nên Jest không nạp được.)
 jest.mock('@notifee/react-native', () => {

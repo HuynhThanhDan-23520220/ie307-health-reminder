@@ -1,52 +1,50 @@
 /**
  * ============================================================================
- * dESIGN SYSTEM & TOKENS
- * Phong cách: Trẻ trung, năng động, hiện đại (Dành cho Học sinh, Sinh viên & Dân văn phòng)
+ * DESIGN SYSTEM & TOKENS
+ * Cảm hứng đồng hồ để bàn: nền trắng ngà, chữ đen mực, cam đậm cho hành động chính
  * ============================================================================
  */
 
 export const COLORS = {
-  // Màu chủ đạo: Electric Indigo (Hiện đại, tập trung, trẻ trung)
-  primary: '#3B4FE4',
-  primaryLight: '#EAE5D9',
-  primarySoft: '#141413',
-  primaryDark: '#2938A8',
+  // Màu chủ đạo: Cam đậm (hành động chính & trạng thái tới giờ nghỉ)
+  primary: '#C83E0B',
+  primaryLight: '#FBECE5',
+  primarySoft: '#E6BFB0',
+  primaryDark: '#9A2E07',
 
-  // Màu năng lượng / Streak: Vibrant Orange-Coral
-  accent: '#FF5A26',
-  accentLight: '#EAE5D9',
-  accentSoft: '#141413',
+  // Màu nhấn đồng bộ với cam đậm
+  accent: '#C83E0B',
+  accentLight: '#FBECE5',
+  accentSoft: '#E6BFB0',
 
-  // Màu vận động / Hoàn thành mục tiêu: Fresh Emerald
-  emerald: '#C8F542',
-  emeraldLight: '#EAE5D9',
-
-  // Màu nước uống (Hydration): Sky Cyan
-  hydration: '#3B4FE4',
-  hydrationLight: '#EAE5D9',
+  // Alias giữ tương thích các import cũ
+  emerald: '#166534',
+  emeraldLight: '#E7F5EC',
+  hydration: '#C83E0B',
+  hydrationLight: '#FBECE5',
 
   // Màu trạng thái
-  success: '#C8F542',
-  successLight: '#D1FAE5',
-  warning: '#F59E0B',
+  success: '#166534',
+  successLight: '#E7F5EC',
+  warning: '#B45309',
   warningLight: '#FEF3C7',
-  danger: '#EF4444',
-  dangerLight: '#FEE2E2',
+  danger: '#B91C1C',
+  dangerLight: '#FDECEC',
 
-  // Màu nền & Bề mặt (Clean Modern Slate)
+  // Màu nền & Bề mặt (Trắng ngà & Trắng sạch)
   background: '#F6F3EC',
   surface: '#FFFFFF',
-  surfaceMuted: '#EAE5D9',
+  surfaceMuted: '#ECE7DC',
 
-  // Màu chữ
+  // Màu chữ (Tương phản rõ trên nền trắng ngà / trắng)
   textPrimary: '#141413',
-  textSecondary: '#625E55',
-  textMuted: '#625E55',
+  textSecondary: '#524E47',
+  textMuted: '#6B665D',
   textOnPrimary: '#FFFFFF',
 
   // Viền & phân cách
-  border: '#141413',
-  divider: '#EAE5D9',
+  border: '#CFC9BC',
+  divider: '#DED9CE',
 } as const;
 
 export const SPACING = {
@@ -61,9 +59,9 @@ export const SPACING = {
 
 export const RADIUS = {
   sm: 10,
-  md: 16,
-  lg: 20,
-  xl: 24,
+  md: 12,
+  lg: 16,
+  xl: 20,
   full: 9999,
 } as const;
 
@@ -75,6 +73,7 @@ export const FONT_SIZES = {
   title: 20,
   heading: 24,
   hero: 32,
+  clock: 48,
 } as const;
 
 export type FontSizeVariant = keyof typeof FONT_SIZES;

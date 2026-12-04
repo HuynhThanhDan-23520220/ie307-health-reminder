@@ -25,7 +25,11 @@ export const AppNavigator: React.FC = () => {
           tabBarIcon: ({ color }) => <AppText color={color} variant="title">{{ HomeTab: "⌂", ActivityLogTab: "▤", RemindersTab: "◷", ProfileAuthTab: "◎" }[route.name]}</AppText>,
           headerShown: true,
           headerStyle: {
-            backgroundColor: COLORS.surface,
+            backgroundColor: COLORS.background,
+            borderBottomColor: COLORS.divider,
+            borderBottomWidth: 1,
+            elevation: 0,
+            shadowOpacity: 0,
           },
           headerTitleStyle: {
             color: COLORS.textPrimary,
@@ -36,8 +40,9 @@ export const AppNavigator: React.FC = () => {
           tabBarInactiveTintColor: COLORS.textMuted,
           tabBarStyle: {
             backgroundColor: COLORS.surface,
-            borderTopColor: COLORS.border,
-            minHeight: 60,
+            borderTopColor: COLORS.divider,
+            borderTopWidth: 1,
+            minHeight: 62,
             paddingBottom: 6,
             paddingTop: 6,
           },
@@ -52,7 +57,7 @@ export const AppNavigator: React.FC = () => {
           component={HomeScreen}
           options={{
             title: 'Trang chủ',
-            headerTitle: 'BreakFlow • Vận động & Tập trung',
+            headerTitle: 'BreakFlow',
           }}
         />
         <Tab.Screen
@@ -60,7 +65,7 @@ export const AppNavigator: React.FC = () => {
           component={ActivityLogScreen}
           options={{
             title: 'Nhật ký',
-            headerTitle: 'Ghi nhận Vận động & Nước uống',
+            headerTitle: 'Nhật ký vận động',
           }}
         />
         <Tab.Screen
@@ -68,7 +73,7 @@ export const AppNavigator: React.FC = () => {
           component={RemindersScreen}
           options={{
             title: 'Lịch nhắc',
-            headerTitle: 'Lịch nhắc Giữa giờ',
+            headerTitle: 'Lịch nhắc',
           }}
         />
         <Tab.Screen
@@ -76,7 +81,7 @@ export const AppNavigator: React.FC = () => {
           component={AuthTestScreen}
           options={{
             title: 'Tài khoản',
-            headerTitle: 'Tài khoản & Phiên',
+            headerTitle: 'Tài khoản',
           }}
         />
       </Tab.Navigator>

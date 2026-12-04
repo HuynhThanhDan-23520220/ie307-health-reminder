@@ -1,18 +1,15 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import {
+  AppButton,
   AppText,
   MedicalDisclaimerBanner,
   ScreenContainer,
 } from '../../../components';
-import { MainTabScreenProps, ActivityQuickType } from '../../../app/navigation.types';
-import { COLORS, RADIUS, SPACING, useAppTheme } from '../../../theme';
+import { ActivityQuickType, MainTabScreenProps } from '../../../app/navigation.types';
+import { COLORS, SPACING, useAppTheme } from '../../../theme';
 import { DeskSessionCard } from '../components/DeskSessionCard';
-import { DailyProgressHeroCard } from '../components/DailyProgressHeroCard';
-import { StreakAndAlertRow } from '../components/StreakAndAlertRow';
-import { WeeklyTrendChartCard } from '../components/WeeklyTrendChartCard';
-import { QuickNavigationCard } from '../components/QuickNavigationCard';
 import {
   DashboardSummaryData,
   INITIAL_DASHBOARD_DATA,
@@ -21,15 +18,13 @@ import {
 export type HomeScreenProps = MainTabScreenProps<'HomeTab'>;
 
 /**
- * ============================================================================
- * MÀN HÌNH TRANG CHỦ (HOME / DASHBOARD SCREEN)
- * Giao diện trẻ trung, năng động cho Học sinh, Sinh viên & Nhân viên văn phòng
- * ============================================================================
+ * Trang chủ theo phong cách đồng hồ để bàn:
+ * Giữ giao diện tập trung vào bộ đếm phiên và thao tác nhanh, khôi phục hành vi e01df7e.
  */
 export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation, route }) => {
   const { responsive } = useAppTheme();
   const [dashboardData, setDashboardData] = useState<DashboardSummaryData>(
-    INITIAL_DASHBOARD_DATA
+    INITIAL_DASHBOARD_DATA,
   );
 
   // Nhận dữ liệu cập nhật khi TV3 lưu thành công nhật ký và điều hướng quay về HomeTab
@@ -49,7 +44,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation, route }) => 
           weeklyTrend: prev.weeklyTrend.map((day, idx) =>
             idx === prev.weeklyTrend.length - 1
               ? { ...day, minutes: day.minutes + (addedMinutes ?? 0) }
-              : day
+              : day,
           ),
         }));
         navigation.setParams({
@@ -57,12 +52,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation, route }) => 
           lastLoggedWaterMl: undefined,
         });
       }
-    }, [navigation, route.params?.lastLoggedMinutes, route.params?.lastLoggedWaterMl])
+    }, [navigation, route.params?.lastLoggedMinutes, route.params?.lastLoggedWaterMl]),
   );
 
   const handleNavigateToActivityLog = (
     prefillMinutes: number,
-    activityType: ActivityQuickType
+    activityType: ActivityQuickType,
   ) => {
     navigation.navigate('ActivityLogTab', {
       prefillMinutes,
@@ -86,100 +81,121 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation, route }) => 
       weeklyTrend: prev.weeklyTrend.map((day, idx) =>
         idx === prev.weeklyTrend.length - 1
           ? { ...day, minutes: day.minutes + minutes }
-          : day
+          : day,
       ),
     }));
   };
 
   return (
     <ScreenContainer>
-      {/* 1. Header chào người dùng trẻ trung */}
-      <View style={styles.headerContainer}>
-        <View style={styles.greetingBox}>
-          <AppText variant="bodySmall" weight="500" color={COLORS.textSecondary}>
-            MỖI NGÀY MỘT CHÚT TỐT HƠN
-          </AppText>
-          <AppText variant="heading" weight="bold" color={COLORS.textPrimary}>
-            Chào {dashboardData.userName}!
+      <DeskSessionCard
+        key={dashboardData.continuousSittingMinutes}
+        initialMinutes={dashboardData.continuousSittingMinutes}
+        thresholdMinutes={dashboardData.sittingAlertThresholdMinutes}
+        onComplete={() => handleQuickAddLocalDemo(5, 0)}
+      />
+
+      <View style={styles.divider} />
+
+      <View style={styles.summarySection}>
+        <View style={styles.summaryRow}>
+          <View style={styles.summaryInfo}>
+            <AppText variant="caption" weight="bold" color={COLORS.textMuted}>
+              TÓM TẮT PHIÊN HÔM NAY (DEMO)
+            </AppText>
+            <AppText variant="subtitle" weight="bold" color={COLORS.textPrimary}>
+              {dashboardData.todayMinutes} / {dashboardData.dailyGoalMinutes} phút
+            </AppText>
+            <AppText variant="caption" color={COLORS.textSecondary}>
+              {dashboardData.completedSessionsToday} lượt · {dashboardData.waterIntakeMl} ml
+            </AppText>
+          </View>
+          <AppButton
+            title="Đặt lịch nhắc"
+            variant="outline"
+            onPress={handleNavigateToReminders}
+            style={styles.summaryButton}
+          />
+        </View>
+        <View style={styles.demoCheckInRow}>
+          <AppButton
+            title="Check-in nhanh (demo)"
+            variant="outline"
+            onPress={() => handleQuickAddLocalDemo(5, 150)}
+          />
+          <AppText variant="caption" color={COLORS.textMuted}>
+            Cộng +5 phút và +150 ml trong phiên (chưa lưu Nhật ký).
           </AppText>
         </View>
-        <View style={styles.modeTag}>
-          <AppText variant="caption" weight="600" color={COLORS.primary}>
-            ↗ BreakFlow
-          </AppText>
+      </View>
+
+      <View style={styles.divider} />
+
+      <View style={styles.quickSection}>
+        <AppText variant="caption" weight="bold" color={COLORS.textMuted}>
+          GHI NHANH VÀO NHẬT KÝ
+        </AppText>
+        <View
+          style={[
+            styles.quickGrid,
+            { flexDirection: responsive.useTwoColumnRow ? 'row' : 'column' },
+          ]}
+        >
+          <AppButton
+            title="Vươn vai 5 phút"
+            variant="outline"
+            style={styles.quickButton}
+            onPress={() => handleNavigateToActivityLog(5, 'stretch')}
+          />
+          <AppButton
+            title="Đi bộ 15 phút"
+            variant="outline"
+            style={styles.quickButton}
+            onPress={() => handleNavigateToActivityLog(15, 'walk')}
+          />
         </View>
       </View>
 
-      <DeskSessionCard key={dashboardData.continuousSittingMinutes} initialMinutes={dashboardData.continuousSittingMinutes} thresholdMinutes={dashboardData.sittingAlertThresholdMinutes} onComplete={() => handleQuickAddLocalDemo(5, 0)} />
-
-      {/* 2. Thẻ Tiến độ Vận động & Nước uống Khuyến nghị trong ngày */}
-      <View style={{ flexDirection: responsive.isTabletOrLarge && responsive.useTwoColumnRow ? 'row' : 'column', gap: 20 }}>
-      <View style={{ flex: 1.15 }}>
-      <DailyProgressHeroCard
-        todayMinutes={dashboardData.todayMinutes}
-        dailyGoalMinutes={dashboardData.dailyGoalMinutes}
-        waterIntakeMl={dashboardData.waterIntakeMl}
-        baseWaterGoalMl={dashboardData.baseWaterGoalMl}
-      />
-
-      </View>
-      <View style={{ flex: 1 }}>
-      {/* 3. Cảnh báo ngồi học/làm việc quá lâu & Thẻ Chuỗi Streak */}
-      <StreakAndAlertRow
-        currentStreakDays={dashboardData.currentStreakDays}
-        longestStreakDays={dashboardData.longestStreakDays}
-        completedSessionsToday={dashboardData.completedSessionsToday}
-        continuousSittingMinutes={dashboardData.continuousSittingMinutes}
-        sittingAlertThresholdMinutes={dashboardData.sittingAlertThresholdMinutes}
-        onQuickBreakPress={() => handleNavigateToActivityLog(5, 'stretch')}
-      />
-
-      </View>
-      </View>
-      <View style={{ flexDirection: responsive.isTabletOrLarge && responsive.useTwoColumnRow ? 'row' : 'column', gap: 20 }}>
-      <View style={{ flex: 1 }}>
-      {/* 4. Cụm nút điều hướng nhanh hỗ trợ TV3 & TV4 */}
-      <QuickNavigationCard
-        onNavigateToActivityLog={handleNavigateToActivityLog}
-        onNavigateToReminders={handleNavigateToReminders}
-        onQuickAddLocalDemo={handleQuickAddLocalDemo}
-      />
-
-      </View>
-      <View style={{ flex: 1 }}>
-      {/* 5. Biểu đồ phong độ 7 ngày trong tuần */}
-      <WeeklyTrendChartCard
-        weeklyTrend={dashboardData.weeklyTrend}
-        lastWeekAverageMinutes={dashboardData.lastWeekAverageMinutes}
-      />
-
-      </View>
-      </View>
-      {/* 6. Lưu ý sức khỏe & Miễn trừ trách nhiệm y tế */}
       <MedicalDisclaimerBanner />
     </ScreenContainer>
   );
 };
 
 const styles = StyleSheet.create({
-  headerContainer: {
+  divider: {
+    height: 1,
+    backgroundColor: COLORS.divider,
+    marginVertical: SPACING.lg,
+  },
+  summarySection: {
+    gap: SPACING.md,
+  },
+  summaryRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     flexWrap: 'wrap',
-    gap: SPACING.sm,
-    marginBottom: SPACING.xxl,
+    gap: SPACING.md,
   },
-  greetingBox: {
+  demoCheckInRow: {
+    gap: SPACING.xs,
+  },
+  summaryInfo: {
     flex: 1,
-    minWidth: 180,
+    minWidth: 160,
+    gap: 2,
   },
-  modeTag: {
-    backgroundColor: COLORS.primaryLight,
-    borderColor: COLORS.primarySoft,
-    borderWidth: 1,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.xs + 2,
-    borderRadius: RADIUS.full,
+  summaryButton: {
+    minWidth: 128,
+  },
+  quickSection: {
+    gap: SPACING.sm,
+    marginBottom: SPACING.lg,
+  },
+  quickGrid: {
+    gap: SPACING.sm,
+  },
+  quickButton: {
+    flex: 1,
   },
 });

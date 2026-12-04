@@ -27,12 +27,12 @@ function Chip({ label, selected, onPress }: { label: string; selected?: boolean;
         paddingHorizontal: SPACING.lg,
         justifyContent: "center",
         borderRadius: RADIUS.full,
-        borderWidth: 1.5,
-        borderColor: COLORS.border,
-        backgroundColor: selected ? COLORS.primary : COLORS.primaryLight,
+        borderWidth: 1,
+        borderColor: selected ? COLORS.primary : COLORS.border,
+        backgroundColor: selected ? COLORS.primary : COLORS.surface,
       }}
     >
-      <AppText weight="600" color={selected ? COLORS.textOnPrimary : COLORS.primary}>
+      <AppText weight="600" color={selected ? COLORS.textOnPrimary : COLORS.textPrimary}>
         {label}
       </AppText>
     </Pressable>
@@ -46,9 +46,9 @@ function RoundButton({ label, a11y, onPress }: { label: string; a11y: string; on
       accessibilityRole="button"
       accessibilityLabel={a11y}
       style={{
-        width: 56, height: 56, borderRadius: 28,
-        borderWidth: 1.5, borderColor: COLORS.border,
-        backgroundColor: COLORS.primaryLight,
+        width: 52, height: 52, borderRadius: 26,
+        borderWidth: 1, borderColor: COLORS.border,
+        backgroundColor: COLORS.surface,
         alignItems: "center", justifyContent: "center",
       }}
     >
@@ -237,14 +237,14 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel 
       </AppCard>
 
       {submitError && (
-        <AppCard backgroundColor={COLORS.dangerLight}>
+        <AppCard backgroundColor={COLORS.dangerLight} borderColor={COLORS.danger}>
           <AppText color={COLORS.danger} weight="600">{submitError}</AppText>
         </AppCard>
       )}
 
       <AppButton
         title={submitError ? "Thử lại" : submitLabel}
-        variant="accent"
+        variant="primary"
         loading={isSubmitting}
         onPress={() => { void handleSubmit(submit)(); }}
         style={{ marginBottom: SPACING.md }}
