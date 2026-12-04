@@ -11,24 +11,28 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (isRefresh = false) => {
-    isRefresh ? setRefreshing(true) : setLoading(true);
-    setError(null);
-    try {
-      const start = new Date();
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setDate(end.getDate() + 1);
-      setItems(await activityRepo.list(start, end));
-    } catch (e: any) {
-      setError(e?.message ?? "Không tải được dữ liệu.");
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+  const load = useCallback(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    void activityRepo.list(start, end)
+      .then(setItems)
+      .catch((e) => setError(e?.message ?? "Không tải được dữ liệu."))
+      .finally(() => {
+        setLoading(false);
+        setRefreshing(false);
+      });
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const reload = (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    load();
+  };
 
   const confirmRemove = (a: Activity) => {
     Alert.alert("Xóa bản ghi?", `${a.durationMinutes} phút lúc ${formatTime(a.occurredAt)}`, [
@@ -36,7 +40,7 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
       {
         text: "Xóa", style: "destructive",
         onPress: async () => {
-          try { await activityRepo.remove(a.id); load(); }
+          try { await activityRepo.remove(a.id); reload(); }
           catch (e: any) { setError(e?.message ?? "Không xóa được."); }
         },
       },
@@ -60,7 +64,7 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
       showsVerticalScrollIndicator={false}
       data={items}
       keyExtractor={(i) => i.id}
-      onRefresh={() => load(true)}
+      onRefresh={() => reload(true)}
       refreshing={refreshing}
       ListHeaderComponent={
         <View>
@@ -72,7 +76,7 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
           {error && (
             <AppCard backgroundColor={COLORS.dangerLight} style={{ gap: SPACING.sm }}>
               <AppText color={COLORS.danger} weight="600">{error}</AppText>
-              <AppButton title="Thử lại" variant="outline" onPress={() => load()} />
+              <AppButton title="Thử lại" variant="outline" onPress={() => reload()} />
             </AppCard>
           )}
         </View>

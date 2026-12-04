@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { View, TextInput, Pressable, ScrollView } from "react-native";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -73,13 +73,6 @@ function DateTimeField({ value, onChange }: { value: Date; onChange: (d: Date) =
   });
   const [f, setF] = useState(() => toFields(value));
 
-  useEffect(() => {
-    if (Number.isNaN(value.getTime())) return;
-    const parsed = parseFields(f);
-    if (!parsed || parsed.getTime() !== value.getTime()) setF(toFields(value));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-
   const update = (key: keyof typeof f, max: number) => (t: string) => {
     const next = { ...f, [key]: t.replace(/[^0-9]/g, "").slice(0, max) };
     setF(next);
@@ -128,7 +121,11 @@ function DateTimeField({ value, onChange }: { value: Date; onChange: (d: Date) =
       )}
 
       <View style={{ flexDirection: "row", justifyContent: "center" }}>
-        <Chip label="Đặt về bây giờ" onPress={() => onChange(new Date())} />
+        <Chip label="Đặt về bây giờ" onPress={() => {
+          const now = new Date();
+          setF(toFields(now));
+          onChange(now);
+        }} />
       </View>
     </View>
   );

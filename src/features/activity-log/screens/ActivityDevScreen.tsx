@@ -17,7 +17,7 @@ export default function ActivityDevScreen() {
   if (isInitializing) return <ActivityIndicator style={{ marginTop: 40 }} />;
   if (!session) return <AuthTestScreen />;
 
-  const Tab = ({ id, title }: { id: "add" | "list"; title: string }) => (
+  const renderTab = (id: "add" | "list", title: string) => (
     <Pressable
       onPress={() => setTab(id)}
       accessibilityRole="tab"
@@ -49,8 +49,8 @@ export default function ActivityDevScreen() {
       ) : (
         <>
           <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: colors.border }}>
-            <Tab id="add" title="Ghi vận động" />
-            <Tab id="list" title="Nhật ký hôm nay" />
+            {renderTab("add", "Ghi vận động")}
+            {renderTab("list", "Nhật ký hôm nay")}
           </View>
           {tab === "add" ? (
             <AddActivityScreen onDone={() => setTab("list")} />

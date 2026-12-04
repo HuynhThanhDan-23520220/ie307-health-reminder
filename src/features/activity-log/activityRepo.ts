@@ -8,19 +8,19 @@ export type Activity = {
   note: string | null;
 };
 
-const toModel = (r: any): Activity => ({
+type ActivityRow = {
+  id: string;
+  duration_minutes: number;
+  occurred_at: string;
+  note: string | null;
+};
+
+const toModel = (r: ActivityRow): Activity => ({
   id: r.id,
   durationMinutes: r.duration_minutes,
   occurredAt: r.occurred_at,
   note: r.note,
 });
-
-async function currentUserId() {
-  const { data } = await supabase.auth.getSession();
-  const id = data.session?.user.id;
-  if (!id) throw new Error("Bạn chưa đăng nhập");
-  return id;
-}
 
 export const activityRepo = {
   async list(from: Date, to: Date): Promise<Activity[]> {
@@ -47,21 +47,23 @@ export const activityRepo = {
   },
 
   async update(id: string, input: ActivityInput): Promise<void> {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("activities")
       .update({
         duration_minutes: input.durationMinutes,
         occurred_at: input.occurredAt.toISOString(),
         note: input.note || null,
-        updated_at: new Date().toISOString(),
       })
-      .eq("id", id);
+      .eq("id", id)
+      .select("id");
     if (error) throw error;
+    if (data?.length !== 1) throw new Error("Không tìm thấy hoạt động để sửa.");
   },
 
   async remove(id: string): Promise<void> {
-    const { error } = await supabase.from("activities").delete().eq("id", id);
+    const { data, error } = await supabase.from("activities").delete().eq("id", id).select("id");
     if (error) throw error;
+    if (data?.length !== 1) throw new Error("Không tìm thấy hoạt động để xóa.");
   },
 
   // Cho TV4: lần vận động gần nhất
