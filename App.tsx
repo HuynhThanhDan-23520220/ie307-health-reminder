@@ -1,6 +1,7 @@
 import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { ErrorBoundary } from './src/components';
 import { LayoutProvider } from './src/theme';
 import { AuthProvider } from './src/features/auth/providers/AuthProvider';
 import { useAuth } from './src/features/auth/hooks/useAuth';
@@ -23,7 +24,9 @@ export default function App() {
       <LayoutProvider>
         <AuthProvider>
           <StatusBar style="dark" />
-          <Root />
+          <ErrorBoundary>
+            <Root />
+          </ErrorBoundary>
         </AuthProvider>
       </LayoutProvider>
     </SafeAreaProvider>
