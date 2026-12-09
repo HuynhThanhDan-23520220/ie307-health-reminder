@@ -30,6 +30,7 @@
     "dayjs": "^1.11.13",
     "expo": "~58.0.23",
     "expo-auth-session": "~58.0.0",
+    "expo-build-properties": "~58.0.12",
     "expo-crypto": "~58.0.8",
     "expo-dev-client": "~58.0.18",
     "expo-linking": "~58.0.0",
