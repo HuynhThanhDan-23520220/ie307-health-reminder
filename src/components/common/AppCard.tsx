@@ -14,14 +14,14 @@ export interface AppCardProps extends ViewProps {
  */
 export const AppCard: React.FC<AppCardProps> = ({
   backgroundColor = COLORS.surface,
-  borderColor = COLORS.border,
+  borderColor = COLORS.divider,
   padding,
   style,
   children,
   ...rest
 }) => {
   const { responsive } = useAppTheme();
-  const effectivePadding = padding ?? (responsive.isSmallScreen ? SPACING.xl : SPACING.xxl);
+  const effectivePadding = padding ?? (responsive.isSmallScreen ? SPACING.lg : SPACING.xl);
 
   return (
     <View
@@ -43,13 +43,8 @@ export const AppCard: React.FC<AppCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: RADIUS.lg,
-    borderWidth: 1.5,
-    marginBottom: SPACING.lg,
-    shadowColor: COLORS.textPrimary,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    boxShadow: `3px 3px 0px ${COLORS.textPrimary}`,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    marginBottom: SPACING.md,
   },
 });

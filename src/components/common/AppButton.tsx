@@ -50,18 +50,23 @@ export const AppButton: React.FC<AppButtonProps> = ({
   const getPalette = () => {
     switch (variant) {
       case 'success':
-        return { bg: COLORS.emerald, border: COLORS.border, text: COLORS.textPrimary };
-      case 'accent':
         return {
-          bg: COLORS.accent,
-          border: COLORS.accent,
+          bg: COLORS.success,
+          border: COLORS.success,
+          text: COLORS.textOnPrimary,
+        };
+      case 'accent':
+      case 'primary':
+        return {
+          bg: COLORS.primary,
+          border: COLORS.primary,
           text: COLORS.textOnPrimary,
         };
       case 'outline':
         return {
-          bg: COLORS.primaryLight,
-          border: COLORS.primarySoft,
-          text: COLORS.primary,
+          bg: COLORS.surface,
+          border: COLORS.border,
+          text: COLORS.textPrimary,
         };
       case 'danger':
         return {
@@ -69,7 +74,6 @@ export const AppButton: React.FC<AppButtonProps> = ({
           border: COLORS.danger,
           text: COLORS.textOnPrimary,
         };
-      case 'primary':
       default:
         return {
           bg: COLORS.primary,
@@ -91,10 +95,8 @@ export const AppButton: React.FC<AppButtonProps> = ({
         styles.button,
         {
           backgroundColor: palette.bg,
-          borderColor: COLORS.border,
-          opacity: isDisabled ? 0.55 : pressed ? 0.8 : 1,
-          transform: [{ translateX: pressed ? 3 : 0 }, { translateY: pressed ? 3 : 0 }],
-          boxShadow: pressed || isDisabled ? undefined : `3px 3px 0px ${COLORS.textPrimary}`,
+          borderColor: palette.border,
+          opacity: isDisabled ? 0.55 : pressed ? 0.85 : 1,
         },
         style,
       ]}
@@ -107,7 +109,14 @@ export const AppButton: React.FC<AppButtonProps> = ({
         </AppText>
       ) : null}
 
-      <AppText variant="body" weight="bold" color={palette.text} align="center" style={{ flexShrink: 1 }}>
+      <AppText
+        variant="body"
+        weight="bold"
+        color={palette.text}
+        align="center"
+        textBreakStrategy="simple"
+        style={[styles.label, !loading && !iconText && styles.labelFullWidth]}
+      >
         {title}
       </AppText>
     </Pressable>
@@ -120,10 +129,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     paddingVertical: SPACING.sm + 2,
     paddingHorizontal: SPACING.lg,
-    borderRadius: RADIUS.md,
-    borderWidth: 1.5,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  label: {
+    flexShrink: 1,
+  },
+  labelFullWidth: {
+    flexGrow: 1,
   },
   iconSpacing: {
     marginEnd: SPACING.xs + 2,
