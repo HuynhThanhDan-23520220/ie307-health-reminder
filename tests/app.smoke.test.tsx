@@ -202,9 +202,13 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
   await fireEvent.press(screen.getByRole('button', { name: /^Lịch nhắc, tab/ }));
   expect(notifee.cancelTriggerNotifications).toHaveBeenCalledTimes(1);
 
-  await fireEvent.changeText(screen.getByLabelText('Giờ nhắc (HH:mm)'), '10:30');
+  await fireEvent.press(screen.getByRole('button', { name: 'Chọn giờ nhắc' }));
+  await fireEvent.press(screen.getByRole('button', { name: '10 giờ' }));
+  await fireEvent.press(screen.getByRole('button', { name: '30 phút' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu lịch nhắc' }));
-  expect(await screen.findByText('10:30')).toBeOnTheScreen();
+  expect(await screen.findByText('Đã tạo lịch 10:30.')).toBeOnTheScreen();
+  expect(screen.getAllByText('10:30')).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Sửa' })).toBeNull();
 
   await act(() => jest.advanceTimersByTimeAsync(601));
@@ -213,7 +217,7 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
 
   await act(() => jest.advanceTimersByTimeAsync(601));
   await fireEvent.press(screen.getByRole('button', { name: 'Xóa' }));
-  expect(screen.queryByText('10:30')).toBeNull();
+  expect(screen.getAllByText('10:30')).toHaveLength(1);
 });
 
 test('Check-in nhanh (demo) cộng +5 phút, +150 ml, +1 lượt cục bộ và giữ nguyên ở Trang chủ', async () => {

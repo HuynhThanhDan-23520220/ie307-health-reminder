@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
 import { COLORS, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING, useAppTheme } from '../../../theme';
 import { useAuth } from '../../auth/hooks/useAuth';
+import { ReminderTimePicker } from '../components/ReminderTimePicker';
 import {
   ReminderSchedule,
   createReminder,
@@ -124,19 +125,9 @@ export const RemindersScreen: React.FC = () => {
           Tạo lịch nhắc mới
         </AppText>
         <AppText variant="caption" color={COLORS.textSecondary} style={styles.fieldHint}>
-          Giờ địa phương (HH:mm)
+          Giờ địa phương (24 giờ)
         </AppText>
-        <TextInput
-          accessibilityLabel="Giờ nhắc (HH:mm)"
-          value={time}
-          onChangeText={setTime}
-          placeholder="HH:mm"
-          placeholderTextColor={COLORS.textMuted}
-          keyboardType="numbers-and-punctuation"
-          maxLength={5}
-          maxFontSizeMultiplier={1.4}
-          style={styles.input}
-        />
+        <ReminderTimePicker value={time} onChange={setTime} disabled={busy} />
         <AppText variant="caption" color={COLORS.textSecondary} style={styles.fieldHint}>
           Ngày lặp trong tuần
         </AppText>
@@ -249,20 +240,6 @@ const styles = StyleSheet.create({
   fieldHint: {
     marginTop: SPACING.md,
     marginBottom: SPACING.xs,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.surface,
-    color: COLORS.textPrimary,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    minHeight: MIN_TOUCH_TARGET_SIZE,
-    fontSize: 22,
-    fontWeight: '700',
-    fontFamily: CLOCK_FONT_FAMILY,
-    fontVariant: ['tabular-nums'],
   },
   dayRow: {
     flexDirection: 'row',

@@ -16,7 +16,17 @@ type Props = {
   onCancel?: () => void;
 };
 
-function Chip({ label, selected, onPress }: { label: string; selected?: boolean; onPress: () => void }) {
+function Chip({
+  label,
+  selected,
+  onPress,
+  minWidth,
+}: {
+  label: string;
+  selected?: boolean;
+  onPress: () => void;
+  minWidth?: number | `${number}%`;
+}) {
   return (
     <Pressable
       onPress={onPress}
@@ -24,6 +34,9 @@ function Chip({ label, selected, onPress }: { label: string; selected?: boolean;
       accessibilityState={{ selected: !!selected }}
       style={{
         minHeight: 48,
+        ...(minWidth !== undefined ? { minWidth } : {}),
+        maxWidth: "100%",
+        paddingVertical: SPACING.sm,
         paddingHorizontal: SPACING.lg,
         justifyContent: "center",
         borderRadius: RADIUS.full,
@@ -32,7 +45,12 @@ function Chip({ label, selected, onPress }: { label: string; selected?: boolean;
         backgroundColor: selected ? COLORS.primary : COLORS.surface,
       }}
     >
-      <AppText weight="600" color={selected ? COLORS.textOnPrimary : COLORS.textPrimary}>
+      <AppText
+        weight="600"
+        align="center"
+        textBreakStrategy="simple"
+        color={selected ? COLORS.textOnPrimary : COLORS.textPrimary}
+      >
         {label}
       </AppText>
     </Pressable>
@@ -103,7 +121,7 @@ function DateTimeField({ value, onChange }: { value: Date; onChange: (d: Date) =
           value={f.y} onChangeText={update("y", 4)} accessibilityLabel="Năm" />
       </View>
 
-      <AppText variant="bodySmall" color={COLORS.textSecondary} align="center">
+      <AppText variant="bodySmall" color={COLORS.textSecondary} align="center" textBreakStrategy="simple">
         Giờ : Phút (24 giờ)
       </AppText>
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.sm, justifyContent: "center" }}>
@@ -120,12 +138,16 @@ function DateTimeField({ value, onChange }: { value: Date; onChange: (d: Date) =
         </AppText>
       )}
 
-      <View style={{ flexDirection: "row", justifyContent: "center" }}>
-        <Chip label="Đặt về bây giờ" onPress={() => {
-          const now = new Date();
-          setF(toFields(now));
-          onChange(now);
-        }} />
+      <View style={{ alignItems: "center" }}>
+        <Chip
+          label="Đặt về bây giờ"
+          minWidth="60%"
+          onPress={() => {
+            const now = new Date();
+            setF(toFields(now));
+            onChange(now);
+          }}
+        />
       </View>
     </View>
   );

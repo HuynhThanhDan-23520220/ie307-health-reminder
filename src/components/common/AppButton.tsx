@@ -109,7 +109,14 @@ export const AppButton: React.FC<AppButtonProps> = ({
         </AppText>
       ) : null}
 
-      <AppText variant="body" weight="bold" color={palette.text} align="center" style={{ flexShrink: 1 }}>
+      <AppText
+        variant="body"
+        weight="bold"
+        color={palette.text}
+        align="center"
+        textBreakStrategy="simple"
+        style={[styles.label, !loading && !iconText && styles.labelFullWidth]}
+      >
         {title}
       </AppText>
     </Pressable>
@@ -126,6 +133,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  label: {
+    flexShrink: 1,
+  },
+  labelFullWidth: {
+    flexGrow: 1,
   },
   iconSpacing: {
     marginEnd: SPACING.xs + 2,
