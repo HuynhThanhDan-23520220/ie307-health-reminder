@@ -1,4 +1,4 @@
-import notifee from '@notifee/react-native';
+import * as Notifications from 'expo-notifications';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -97,7 +97,7 @@ test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật
   expect(await screen.findByText('30 / 30 phút')).toBeOnTheScreen();
 });
 
-test('bộ đếm trong phiên của Trang chủ chỉ cập nhật cục bộ và không ghi Supabase hay đặt Notifee', async () => {
+test('bộ đếm trong phiên của Trang chủ chỉ cập nhật cục bộ và không ghi Supabase hay đặt thông báo', async () => {
   const appStateListeners: ((state: 'active' | 'background') => void)[] = [];
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, handler) => {
     appStateListeners.push(handler as (state: 'active' | 'background') => void);
@@ -109,7 +109,7 @@ test('bộ đếm trong phiên của Trang chủ chỉ cập nhật cục bộ v
 
   await fireEvent.press(screen.getByRole('button', { name: 'Gia hạn 5 phút (bản thử)' }));
   expect(screen.getByText(/Đã gia hạn trong bản thử; chưa thay đổi lịch hệ thống\./)).toBeOnTheScreen();
-  expect(notifee.createTriggerNotification).not.toHaveBeenCalled();
+  expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
 
   await act(() => jest.advanceTimersByTimeAsync(601));
   await fireEvent.press(screen.getByRole('button', { name: 'Đứng nghỉ 5 phút' }));
@@ -195,12 +195,12 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
 
   await fireEvent.press(await screen.findByRole('button', { name: /^Lịch nhắc, tab/ }));
   expect(await screen.findByText('Tạo lịch nhắc mới')).toBeOnTheScreen();
-  expect(notifee.cancelTriggerNotifications).toHaveBeenCalledTimes(1);
+  expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
 
   // Chuyển sang Trang chủ rồi quay lại Lịch nhắc: không đồng bộ lại toàn bộ lịch
   await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
   await fireEvent.press(screen.getByRole('button', { name: /^Lịch nhắc, tab/ }));
-  expect(notifee.cancelTriggerNotifications).toHaveBeenCalledTimes(1);
+  expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
 
   await fireEvent.press(screen.getByRole('button', { name: 'Chọn giờ nhắc' }));
   await fireEvent.press(screen.getByRole('button', { name: '10 giờ' }));
@@ -234,6 +234,5 @@ test('Check-in nhanh (demo) cộng +5 phút, +150 ml, +1 lượt cục bộ và 
   expect(screen.getByText('25 / 30 phút')).toBeOnTheScreen();
   expect(screen.getByText('5 lượt · 1350 ml')).toBeOnTheScreen();
   expect(supabase.from).not.toHaveBeenCalled();
-  expect(notifee.createTriggerNotification).not.toHaveBeenCalled();
-  expect(notifee.displayNotification).not.toHaveBeenCalled();
+  expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
 });

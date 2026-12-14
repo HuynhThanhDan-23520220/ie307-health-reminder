@@ -1,5 +1,6 @@
-import notifee, { Event, EventType } from '@notifee/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
+import * as Notifications from 'expo-notifications';
 import { supabase } from '../../../services/supabase';
 import {
   ACTION_DONE,
@@ -7,8 +8,62 @@ import {
   LOG_DEEP_LINK,
   QUICK_DONE_MINUTES,
   REMINDER_CHANNEL_ID,
+  resultNotificationId,
 } from '../constants';
 import { scheduleSnooze } from './reminder-scheduler';
+
+type NotificationData = Record<string, unknown>;
+
+/**
+ * Dữ liệu `data` của thông báo. Trong task nền Android, thư viện có thể gửi dạng chuỗi JSON (`dataString`)
+ * thay vì object, nên đọc cả 2 kiểu.
+ */
+function readData(content: Notifications.NotificationContent): NotificationData {
+  const raw = content as Notifications.NotificationContent & { dataString?: string };
+  if (raw.data && typeof raw.data === 'object') return raw.data as NotificationData;
+  if (typeof raw.dataString === 'string') {
+    try {
+      return JSON.parse(raw.dataString) as NotificationData;
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Chống xử lý lặp.
+ * Trên Android, 1 lần bấm nút có thể được giao tới cả task nền (index.js) lẫn listener; nếu app đã tắt,
+ * thư viện còn giữ lại response và giao lại khi mở app lần sau. Lưu dấu "đã xử lý" trong AsyncStorage
+ * để lần giao lại không hoãn thêm lần nữa hay báo "đã ghi" sai thời điểm.
+ * ---------------------------------------------------------------------------------------------- */
+const HANDLED_KEY = 'breakflow:handled-notification-actions';
+const HANDLED_TTL_MS = 2 * 24 * 60 * 60 * 1000;
+
+async function readHandled(): Promise<Record<string, number>> {
+  try {
+    const raw = await AsyncStorage.getItem(HANDLED_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function wasHandled(key: string) {
+  return key in (await readHandled());
+}
+
+async function markHandled(key: string) {
+  const now = Date.now();
+  const handled = await readHandled();
+  for (const [k, at] of Object.entries(handled)) if (now - at > HANDLED_TTL_MS) delete handled[k];
+  handled[key] = now;
+  try {
+    await AsyncStorage.setItem(HANDLED_KEY, JSON.stringify(handled));
+  } catch {
+    // Không lưu được dấu thì vẫn an toàn: Hoàn thành có request_id chống trùng, Hoãn dùng ID cố định.
+  }
+}
 
 /**
  * request_id XÁC ĐỊNH (deterministic): cùng tài khoản + cùng thông báo + cùng ngày → cùng UUID.
@@ -27,23 +82,28 @@ async function deterministicRequestId(userId: string, notificationId: string) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-/** Hiện 1 thông báo thường (không nút) để báo kết quả khi đang chạy ngầm. */
-async function showInfo(title: string, body: string, openLog = false) {
-  await notifee.displayNotification({
-    title,
-    body,
-    data: openLog ? { kind: 'open-log', url: LOG_DEEP_LINK } : { kind: 'info' },
-    android: { channelId: REMINDER_CHANNEL_ID, pressAction: { id: 'default', launchActivity: 'default' } },
+/** Hiện ngay 1 thông báo thường (không nút) để báo kết quả khi đang chạy ngầm. */
+async function showResult(notificationId: string, title: string, body: string, openLog = false) {
+  await Notifications.scheduleNotificationAsync({
+    identifier: resultNotificationId(notificationId),
+    content: {
+      title,
+      body,
+      data: openLog ? { kind: 'open-log', url: LOG_DEEP_LINK } : { kind: 'info' },
+    },
+    // Không có thời điểm → hiện ngay; channelId để Android dùng đúng kênh nhắc.
+    trigger: { channelId: REMINDER_CHANNEL_ID },
   });
 }
 
+/** Trả về true nếu đã xử lý xong (thành công hoặc bản ghi đã tồn tại). */
 async function handleDone(notificationId: string, ownerId: string) {
   const { data: { session } } = await supabase.auth.getSession();
 
   // Đã đăng xuất hoặc đổi tài khoản → bỏ qua thông báo cũ.
   if (!session || session.user.id !== ownerId) {
-    await notifee.cancelDisplayedNotification(notificationId);
-    return;
+    await Notifications.dismissNotificationAsync(notificationId);
+    return true;
   }
 
   const requestId = await deterministicRequestId(session.user.id, notificationId);
@@ -55,42 +115,57 @@ async function handleDone(notificationId: string, ownerId: string) {
   });
 
   // Gỡ thông báo khỏi khay để người dùng không bấm lại.
-  await notifee.cancelDisplayedNotification(notificationId);
+  await Notifications.dismissNotificationAsync(notificationId);
 
   if (!error || error.code === '23505') {
     // 23505 = đã ghi trước đó với cùng request_id → coi như thành công, KHÔNG cộng thêm.
-    await showInfo('Đã ghi nhận +5 phút vận động 🎉', 'Tiếp tục giữ chuỗi nhé!');
-    return;
+    await showResult(notificationId, 'Đã ghi nhận +5 phút vận động 🎉', 'Tiếp tục giữ chuỗi nhé!');
+    return true;
   }
   // Mất mạng / lỗi khác: KHÔNG báo thành công sai (tình huống 2).
-  await showInfo('Chưa lưu được hoạt động', 'Chạm để mở app và thử lại.', true);
+  await showResult(notificationId, 'Chưa lưu được hoạt động', 'Chạm để mở app và thử lại.', true);
+  return false;
 }
 
 async function handleSnooze(notificationId: string, scheduleId: string, ownerId: string) {
-  // Chỉ gỡ thông báo đang hiện. KHÔNG dùng cancelNotification(id) vì sẽ xóa luôn trigger lặp hằng tuần!
-  await notifee.cancelDisplayedNotification(notificationId);
+  // Chỉ gỡ thông báo đang hiện. KHÔNG dùng cancelScheduledNotificationAsync(id) vì sẽ xóa luôn lịch lặp hằng tuần!
+  await Notifications.dismissNotificationAsync(notificationId);
   await scheduleSnooze(scheduleId, ownerId);
   // Hoãn không ghi nhật ký vận động (theo INTEGRATION.md).
+  return true;
 }
 
 /**
- * Xử lý chung cho cả onBackgroundEvent (index.js) và onForegroundEvent (hook).
- * Trả về URL cần mở nếu người dùng chạm vào thân thông báo.
+ * Xử lý chung cho task nền (index.js) và listener khi app đang chạy.
+ * - Bấm nút Hoàn thành / Hoãn → xử lý ngầm, trả về null.
+ * - Chạm vào thân thông báo → trả về URL cần mở.
  */
-export async function handleNotificationEvent({ type, detail }: Event): Promise<string | null> {
-  const notification = detail.notification;
-  if (!notification?.id) return null;
-  const data = (notification.data ?? {}) as Record<string, string>;
+export async function handleNotificationResponse(
+  response: Notifications.NotificationResponse,
+): Promise<string | null> {
+  const { actionIdentifier, notification } = response;
+  const notificationId = notification?.request?.identifier;
+  if (!notificationId) return null;
+  const data = readData(notification.request.content);
 
-  if (type === EventType.ACTION_PRESS && data.kind === 'reminder') {
-    const actionId = detail.pressAction?.id;
-    if (actionId === ACTION_DONE) await handleDone(notification.id, data.userId);
-    if (actionId === ACTION_SNOOZE) await handleSnooze(notification.id, data.scheduleId, data.userId);
+  if (actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+    if (data.kind === 'reminder' || data.kind === 'open-log') {
+      return typeof data.url === 'string' ? data.url : LOG_DEEP_LINK;
+    }
     return null;
   }
 
-  if (type === EventType.PRESS) {
-    if (data.kind === 'reminder' || data.kind === 'open-log') return data.url ?? LOG_DEEP_LINK;
-  }
+  if (data.kind !== 'reminder') return null;
+  if (actionIdentifier !== ACTION_DONE && actionIdentifier !== ACTION_SNOOZE) return null;
+
+  const handledKey = `${notificationId}|${notification.date}|${actionIdentifier}`;
+  if (await wasHandled(handledKey)) return null;
+
+  const done =
+    actionIdentifier === ACTION_DONE
+      ? await handleDone(notificationId, String(data.userId))
+      : await handleSnooze(notificationId, String(data.scheduleId), String(data.userId));
+
+  if (done) await markHandled(handledKey);
   return null;
 }

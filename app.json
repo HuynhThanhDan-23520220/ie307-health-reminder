@@ -8,10 +8,16 @@
     "plugins": [
       "expo-secure-store",
       [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {
-            "extraProguardRules": "# [TV4] WorkManager (Notifee dùng để hẹn giờ) cần class Room được giữ nguyên khi build release\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }"
+            "extraProguardRules": "# [TV4] Giữ class WorkManager/Room khi build release (tránh văng app, xem báo cáo TV4)\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }"
           }
         }
       ]

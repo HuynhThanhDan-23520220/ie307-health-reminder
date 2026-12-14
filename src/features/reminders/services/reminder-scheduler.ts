@@ -1,26 +1,20 @@
-import notifee, {
-  AndroidNotificationSetting,
-  Notification,
-  RepeatFrequency,
-  TimestampTrigger,
-  TriggerType,
-} from '@notifee/react-native';
-import { Platform } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import {
-  ACTION_DONE,
-  ACTION_SNOOZE,
   REMINDER_CATEGORY_ID,
   REMINDER_CHANNEL_ID,
   SNOOZE_MINUTES,
+  TEST_REMINDER_SECONDS,
   reminderNotificationId,
   snoozeNotificationId,
 } from '../constants';
 import type { ReminderSchedule } from './reminder-api';
 
+const { SchedulableTriggerInputTypes } = Notifications;
+
 /**
  * Tính mốc thời gian (ms) gần nhất trong tương lai rơi vào `isoDay` lúc `localTime`.
  * isoDay: 1 = Thứ Hai ... 7 = Chủ nhật (giống cột days_of_week).
- * Giả định múi giờ máy = profiles.time_zone.
+ * Dùng để hiển thị "lần nhắc kế tiếp"; việc lặp hằng tuần do trigger WEEKLY của hệ điều hành lo.
  */
 export function nextOccurrence(localTime: string, isoDay: number, now = new Date()): number {
   const [h, m, s = '0'] = localTime.split(':');
@@ -34,98 +28,97 @@ export function nextOccurrence(localTime: string, isoDay: number, now = new Date
   return target.getTime();
 }
 
-/** Nội dung thông báo có 2 nút. Dùng chung cho lịch tuần và lịch hoãn. */
-export function buildReminderNotification(id: string, schedule: Pick<ReminderSchedule, 'id' | 'user_id'>): Notification {
-  return {
-    id,
-    title: 'Đến giờ giải lao rồi! 🧘',
-    body: 'Đứng dậy vươn vai hoặc đi bộ vài phút nhé.',
-    // data chỉ nên chứa chuỗi.
-    data: { kind: 'reminder', scheduleId: schedule.id, userId: schedule.user_id },
-    android: {
-      channelId: REMINDER_CHANNEL_ID,
-      // Chạm vào thân thông báo → mở app.
-      pressAction: { id: 'default', launchActivity: 'default' },
-      // KHÔNG có launchActivity → bấm nút chạy ngầm (onBackgroundEvent), không mở app.
-      actions: [
-        { title: '✅ Hoàn thành', pressAction: { id: ACTION_DONE } },
-        { title: `⏰ Hoãn ${SNOOZE_MINUTES} phút`, pressAction: { id: ACTION_SNOOZE } },
-      ],
-    },
-    ios: { categoryId: REMINDER_CATEGORY_ID },
-  };
+/**
+ * Đổi isoDay (1 = Thứ Hai ... 7 = Chủ nhật) sang `weekday` của expo-notifications (1 = Chủ nhật ... 7 = Thứ Bảy).
+ * Thứ Hai (1) → 2, Thứ Bảy (6) → 7, Chủ nhật (7) → 1.
+ */
+export function toExpoWeekday(isoDay: number) {
+  return (isoDay % 7) + 1;
 }
 
-async function canUseExactAlarm() {
-  if (Platform.OS !== 'android') return false;
-  const settings = await notifee.getNotificationSettings();
-  return settings.android.alarm === AndroidNotificationSetting.ENABLED;
+/** Nội dung thông báo có 2 nút (qua categoryIdentifier). Dùng chung cho lịch tuần, lịch hoãn và nhắc thử. */
+export function buildReminderContent(
+  schedule: Pick<ReminderSchedule, 'id' | 'user_id'>,
+): Notifications.NotificationContentInput {
+  return {
+    title: 'Đến giờ giải lao rồi! 🧘',
+    body: 'Đứng dậy vươn vai hoặc đi bộ vài phút nhé.',
+    data: { kind: 'reminder', scheduleId: schedule.id, userId: schedule.user_id },
+    categoryIdentifier: REMINDER_CATEGORY_ID,
+    sound: 'default',
+  };
 }
 
 /** Hủy mọi thông báo (đã đặt + đang hiển thị) thuộc 1 schedule. */
 export async function cancelSchedule(scheduleId: string) {
   const ids = [1, 2, 3, 4, 5, 6, 7].map((d) => reminderNotificationId(scheduleId, d));
   ids.push(snoozeNotificationId(scheduleId));
-  await notifee.cancelTriggerNotifications(ids);
-  await notifee.cancelDisplayedNotifications(ids);
+  await Promise.all(ids.map((id) => Notifications.cancelScheduledNotificationAsync(id)));
+  await Promise.all(ids.map((id) => Notifications.dismissNotificationAsync(id)));
 }
 
 /**
- * Đặt lịch cho 1 schedule: mỗi ngày trong tuần = 1 trigger lặp WEEKLY.
+ * Đặt lịch cho 1 schedule: mỗi ngày trong tuần = 1 trigger WEEKLY (hệ điều hành tự lặp).
  * Luôn HỦY LỊCH CŨ TRƯỚC (tình huống kiểm thử số 3: đổi lịch nhắc).
  */
 export async function applySchedule(schedule: ReminderSchedule) {
   await cancelSchedule(schedule.id);
   if (!schedule.enabled) return;
 
-  const exact = await canUseExactAlarm();
+  const [hour, minute] = schedule.local_time.split(':').map(Number);
   for (const isoDay of schedule.days_of_week) {
-    const trigger: TimestampTrigger = {
-      type: TriggerType.TIMESTAMP,
-      timestamp: nextOccurrence(schedule.local_time, isoDay),
-      repeatFrequency: RepeatFrequency.WEEKLY,
-      // Có quyền exact alarm → đúng giờ cả khi máy ngủ; không có → Notifee dùng WorkManager (có thể trễ vài phút).
-      ...(exact ? { alarmManager: { allowWhileIdle: true } } : {}),
-    };
-    await notifee.createTriggerNotification(
-      buildReminderNotification(reminderNotificationId(schedule.id, isoDay), schedule),
-      trigger,
-    );
+    await Notifications.scheduleNotificationAsync({
+      // Đặt lại với cùng identifier sẽ THAY THẾ lịch cũ, không tạo bản trùng.
+      identifier: reminderNotificationId(schedule.id, isoDay),
+      content: buildReminderContent(schedule),
+      trigger: {
+        type: SchedulableTriggerInputTypes.WEEKLY,
+        weekday: toExpoWeekday(isoDay),
+        hour,
+        minute,
+        channelId: REMINDER_CHANNEL_ID,
+      },
+    });
   }
 }
 
 /** Đồng bộ lại toàn bộ: dùng sau khi đăng nhập / mở app / tải danh sách từ server. */
 export async function syncAllSchedules(schedules: ReminderSchedule[]) {
-  await notifee.cancelTriggerNotifications();
+  await Notifications.cancelAllScheduledNotificationsAsync();
   for (const s of schedules) await applySchedule(s);
 }
 
 /** Hủy sạch mọi lời nhắc trên máy (tình huống số 4: đăng xuất / đổi tài khoản). */
 export async function cancelAllReminders() {
-  await notifee.cancelAllNotifications();
+  await Notifications.cancelAllScheduledNotificationsAsync();
+  await Notifications.dismissAllNotificationsAsync();
 }
 
 /**
- * Hoãn: đặt 1 thông báo KHÔNG lặp sau +5 phút.
+ * Hoãn: đặt 1 thông báo KHÔNG lặp sau +5 phút (trigger DATE).
  * Dùng ID cố định theo schedule → bấm Hoãn 2 lần chỉ thay thế, không nhân đôi (tình huống 7).
  */
 export async function scheduleSnooze(scheduleId: string, userId: string) {
-  const exact = await canUseExactAlarm();
-  const trigger: TimestampTrigger = {
-    type: TriggerType.TIMESTAMP,
-    timestamp: Date.now() + SNOOZE_MINUTES * 60 * 1000,
-    ...(exact ? { alarmManager: { allowWhileIdle: true } } : {}),
-  };
-  await notifee.createTriggerNotification(
-    buildReminderNotification(snoozeNotificationId(scheduleId), { id: scheduleId, user_id: userId }),
-    trigger,
-  );
+  await Notifications.scheduleNotificationAsync({
+    identifier: snoozeNotificationId(scheduleId),
+    content: buildReminderContent({ id: scheduleId, user_id: userId }),
+    trigger: {
+      type: SchedulableTriggerInputTypes.DATE,
+      date: Date.now() + SNOOZE_MINUTES * 60 * 1000,
+      channelId: REMINDER_CHANNEL_ID,
+    },
+  });
 }
 
 /** Nút "Nhắc thử sau 10 giây" để demo nhanh, không cần đợi đến giờ thật. */
 export async function scheduleTestReminder(userId: string) {
-  await notifee.createTriggerNotification(
-    buildReminderNotification('rem:test:0', { id: 'test', user_id: userId }),
-    { type: TriggerType.TIMESTAMP, timestamp: Date.now() + 10_000 },
-  );
+  await Notifications.scheduleNotificationAsync({
+    identifier: 'rem:test:0',
+    content: buildReminderContent({ id: 'test', user_id: userId }),
+    trigger: {
+      type: SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: TEST_REMINDER_SECONDS,
+      channelId: REMINDER_CHANNEL_ID,
+    },
+  });
 }

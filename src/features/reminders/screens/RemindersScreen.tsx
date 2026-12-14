@@ -11,7 +11,7 @@ import {
   listReminders,
   updateReminder,
 } from '../services/reminder-api';
-import { ensureNotificationSetup, openExactAlarmSettings } from '../services/notifee-setup';
+import { ensureNotificationSetup, openExactAlarmSettings } from '../services/notification-setup';
 import {
   applySchedule,
   cancelSchedule,

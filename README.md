@@ -47,7 +47,7 @@ BreakFlow/
 | **TV1** | UI/UX, Responsive, Font Scale (người cao tuổi), RTL, Navigation & Dashboard | `src/theme/`, `src/components/`, `src/app/`, `src/features/dashboard/` |
 | **TV2** | Auth (OAuth + Session Timeout), Backend, Cloud DB & Shared Zod Schemas | `shared/`, `backend/`, `src/features/auth/`, `src/services/` |
 | **TV3** | Nhập liệu (`React Hook Form` + `Zod`), chống ghi trùng & Nhật ký vận động | `src/features/activity-log/`, `src/utils/` |
-| **TV4** | Lịch nhắc & Chủ đề Seminar 14 (`@notifee/react-native` Notification Actions, Widget) | `src/features/reminders/` |
+| **TV4** | Lịch nhắc & Chủ đề Seminar 14 (`expo-notifications` Notification Actions, Widget) | `src/features/reminders/` |
 | **TV5** | Kiểm thử tích hợp 7 tình huống bắt buộc, dữ liệu thử & quay video kiểm chứng | `tests/` |
 | **TV6** | Tổng hợp báo cáo LaTeX, Slide Seminar Lab 6 & Cuối kỳ, điều phối nhóm | `docs/`, `docs/member-notes/` |
 
@@ -135,6 +135,11 @@ TypeScript kế thừa cấu hình Expo, dùng `moduleResolution: bundler`, alia
 
 `npm run android` tạo development build Android, cần Android SDK/JDK phù hợp. `npm run ios` cần macOS/Xcode. Sau khi cài bản development build mới, chạy `npm start`. Bản native cũ của SDK 52 phải được build lại.
 
-Notifee không có sẵn trong Expo Go; web chỉ dùng kiểm tra giao diện. Bản Notifee 9.1.8 cài từ npm không chứa Expo config plugin, nên không thêm `@notifee/react-native` vào mảng plugins (sẽ làm Expo config bị lỗi). Thư viện native sử dụng autolinking; cần kiểm tra build và hành vi thông báo trên thiết bị trước khi nghiệm thu. Expo Doctor đang cảnh báo Notifee không còn được duy trì; chưa coi nó đã tương thích đầy đủ với SDK 58 chỉ vì JavaScript đóng gói được.
+Phần thông báo dùng `expo-notifications` (thông báo cục bộ, không dùng push) và `expo-task-manager` (xử lý nút khi app ở nền/đã tắt trên Android). Cả hai có sẵn trong **Expo Go**, nên có thể chạy thử trên iPhone/Android bằng Expo Go: chạy `npx expo start --go` rồi quét mã QR (project có `expo-dev-client` nên `npm start` mặc định mở chế độ development build). Web chỉ dùng kiểm tra giao diện.
+
+Giới hạn cần biết khi demo:
+- Bấm nút **Hoàn thành / Hoãn** lúc app đã tắt hẳn: Android xử lý bằng task nền đăng ký ở `index.js`; iOS đánh thức app ngầm và giao cho listener ở `index.js`. Hành vi này phụ thuộc hệ điều hành, cần kiểm tra trên thiết bị trước khi nghiệm thu.
+- Android 12+: để nhắc đúng giờ khi máy ngủ cần quyền "Báo thức & lời nhắc" (`SCHEDULE_EXACT_ALARM`); màn hình Lịch nhắc có nút mở cài đặt khi chưa được cấp.
+- Plugin `expo-notifications` trong `app.json` đặt `enableRemoteNotifications: false` vì app không dùng push, nhờ đó build iOS bằng Apple ID miễn phí không bị thiếu entitlement APNs.
 
 Chi tiết nâng cấp và giới hạn kiểm chứng: [docs/sdk58-upgrade.md](docs/sdk58-upgrade.md).

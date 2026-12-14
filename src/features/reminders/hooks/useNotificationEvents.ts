@@ -1,31 +1,48 @@
 import { useEffect } from 'react';
-import { Linking, Platform } from 'react-native';
-import notifee from '@notifee/react-native';
-import { handleNotificationEvent } from '../services/notification-actions';
-import { ensureNotificationSetup } from '../services/notifee-setup';
+import { Platform } from 'react-native';
+import * as ExpoLinking from 'expo-linking';
+import * as Notifications from 'expo-notifications';
+import { handleNotificationResponse } from '../services/notification-actions';
+import { ensureNotificationSetup } from '../services/notification-setup';
 
 /**
- * Gắn 1 lần ở cấp cao nhất (trong NavigationContainer hoặc App.tsx).
- * - Setup channel/category.
- * - Nghe sự kiện khi app ĐANG MỞ (foreground).
- * - Mở đúng màn hình khi app được khởi động bằng cách chạm vào thông báo.
+ * Đổi deep link `breakflow://log?...` sang URL đúng với môi trường đang chạy:
+ * - Development build / APK: breakflow://log?...
+ * - Expo Go: exp://<máy>/--/log?... (Expo Go không mở được scheme breakflow://)
+ */
+function toAppUrl(url: string) {
+  const [path, query = ''] = url.replace(/^breakflow:\/\//, '').split('?');
+  const queryParams = Object.fromEntries(new URLSearchParams(query).entries());
+  return ExpoLinking.createURL(path, { queryParams });
+}
+
+async function openFromResponse(response: Notifications.NotificationResponse) {
+  // Nút Hoàn thành / Hoãn đã được listener ở index.js xử lý; ở đây chỉ lo việc chạm vào thân thông báo.
+  if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+  const url = await handleNotificationResponse(response);
+  if (url) await ExpoLinking.openURL(toAppUrl(url));
+}
+
+/**
+ * Gắn 1 lần ở cấp cao nhất (trong AppNavigator).
+ * - Xin quyền, tạo channel/category.
+ * - Mở đúng màn hình khi người dùng chạm vào thông báo (kể cả khi app đang tắt hẳn).
  */
 export function useNotificationEvents() {
   useEffect(() => {
-    if (Platform.OS === 'web') return undefined; // Notifee không chạy trên web
+    if (Platform.OS === 'web') return undefined; // expo-notifications không hỗ trợ lịch nhắc trên web
     void ensureNotificationSetup();
 
     // App bị tắt hẳn → người dùng chạm thông báo → app mở lên.
-    void notifee.getInitialNotification().then((initial) => {
-      const data = (initial?.notification.data ?? {}) as Record<string, string>;
-      if (initial && (data.kind === 'reminder' || data.kind === 'open-log')) {
-        void Linking.openURL(data.url ?? 'breakflow://log');
-      }
-    });
+    const initial = Notifications.getLastNotificationResponse();
+    if (initial) {
+      void openFromResponse(initial);
+      Notifications.clearLastNotificationResponse();
+    }
 
-    return notifee.onForegroundEvent(async (event) => {
-      const url = await handleNotificationEvent(event);
-      if (url) await Linking.openURL(url);
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      void openFromResponse(response);
     });
+    return () => subscription.remove();
   }, []);
 }

@@ -1,9 +1,15 @@
-import notifee, { RepeatFrequency } from '@notifee/react-native';
-import { SNOOZE_MINUTES, snoozeNotificationId } from '../src/features/reminders/constants';
+import * as Notifications from 'expo-notifications';
+import {
+  REMINDER_CATEGORY_ID,
+  SNOOZE_MINUTES,
+  snoozeNotificationId,
+} from '../src/features/reminders/constants';
 import {
   applySchedule,
+  cancelAllReminders,
   nextOccurrence,
   scheduleSnooze,
+  toExpoWeekday,
 } from '../src/features/reminders/services/reminder-scheduler';
 
 beforeEach(() => {
@@ -43,26 +49,42 @@ describe('nextOccurrence', () => {
   });
 });
 
+describe('toExpoWeekday', () => {
+  test('đổi isoDay (1 = Thứ Hai) sang weekday của expo-notifications (1 = Chủ nhật)', () => {
+    expect([1, 2, 3, 4, 5, 6, 7].map(toExpoWeekday)).toEqual([2, 3, 4, 5, 6, 7, 1]);
+  });
+});
+
 describe('applySchedule & scheduleSnooze (tình huống 3 & 7)', () => {
   test('đổi/bật lịch nhắc hủy toàn bộ lịch cũ trước rồi mới đặt trigger WEEKLY theo số ngày chọn', async () => {
     await applySchedule({
       id: 'sched-1',
       user_id: 'user-1',
-      local_time: '09:00:00',
-      days_of_week: [1, 3, 5],
+      local_time: '09:15:00',
+      days_of_week: [1, 3, 7],
       enabled: true,
     });
 
-    expect(notifee.cancelTriggerNotifications).toHaveBeenCalledTimes(1);
-    expect(notifee.cancelDisplayedNotifications).toHaveBeenCalledTimes(1);
-    expect(notifee.createTriggerNotification).toHaveBeenCalledTimes(3);
+    // 7 ngày + 1 lịch hoãn
+    expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(8);
+    expect(Notifications.dismissNotificationAsync).toHaveBeenCalledTimes(8);
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(3);
 
-    const cancelOrder = jest.mocked(notifee.cancelTriggerNotifications).mock.invocationCallOrder[0];
-    const firstCreateOrder = jest.mocked(notifee.createTriggerNotification).mock.invocationCallOrder[0];
-    expect(cancelOrder).toBeLessThan(firstCreateOrder);
+    const lastCancelOrder = Math.max(
+      ...jest.mocked(Notifications.cancelScheduledNotificationAsync).mock.invocationCallOrder,
+    );
+    const firstCreateOrder = jest.mocked(Notifications.scheduleNotificationAsync).mock.invocationCallOrder[0];
+    expect(lastCancelOrder).toBeLessThan(firstCreateOrder);
 
-    const triggerArg = jest.mocked(notifee.createTriggerNotification).mock.calls[0][1];
-    expect(triggerArg).toMatchObject({ repeatFrequency: RepeatFrequency.WEEKLY });
+    const requests = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls.map((c) => c[0]);
+    expect(requests.map((r) => r.identifier)).toEqual(['rem:sched-1:1', 'rem:sched-1:3', 'rem:sched-1:7']);
+    expect(requests.map((r) => r.trigger)).toEqual([
+      expect.objectContaining({ type: 'weekly', weekday: 2, hour: 9, minute: 15 }),
+      expect.objectContaining({ type: 'weekly', weekday: 4, hour: 9, minute: 15 }),
+      expect.objectContaining({ type: 'weekly', weekday: 1, hour: 9, minute: 15 }),
+    ]);
+    // Thông báo phải gắn category để hiện 2 nút Hoàn thành / Hoãn.
+    expect(requests[0].content).toMatchObject({ categoryIdentifier: REMINDER_CATEGORY_ID });
   });
 
   test('tắt lịch nhắc (enabled = false) chỉ hủy lịch cũ và không tạo thông báo mới', async () => {
@@ -74,22 +96,34 @@ describe('applySchedule & scheduleSnooze (tình huống 3 & 7)', () => {
       enabled: false,
     });
 
-    expect(notifee.cancelTriggerNotifications).toHaveBeenCalledTimes(1);
-    expect(notifee.cancelDisplayedNotifications).toHaveBeenCalledTimes(1);
-    expect(notifee.createTriggerNotification).not.toHaveBeenCalled();
+    expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(8);
+    expect(Notifications.dismissNotificationAsync).toHaveBeenCalledTimes(8);
+    expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
   });
 
-  test('scheduleSnooze dùng ID cố định theo schedule để tránh nhân đôi thông báo', async () => {
+  test('scheduleSnooze dùng ID cố định theo schedule và trigger DATE (không lặp) sau 5 phút', async () => {
     const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     try {
       await scheduleSnooze('sched-1', 'user-1');
 
-      expect(notifee.createTriggerNotification).toHaveBeenCalledWith(
-        expect.objectContaining({ id: snoozeNotificationId('sched-1') }),
-        expect.objectContaining({ timestamp: 1_700_000_000_000 + SNOOZE_MINUTES * 60 * 1000 }),
+      expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          identifier: snoozeNotificationId('sched-1'),
+          trigger: expect.objectContaining({
+            type: 'date',
+            date: 1_700_000_000_000 + SNOOZE_MINUTES * 60 * 1000,
+          }),
+        }),
       );
     } finally {
       nowSpy.mockRestore();
     }
+  });
+
+  test('cancelAllReminders hủy mọi lịch đã đặt và gỡ thông báo đang hiện', async () => {
+    await cancelAllReminders();
+
+    expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(Notifications.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
   });
 });
