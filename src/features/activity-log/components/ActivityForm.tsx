@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { View, TextInput, Pressable, ScrollView, Keyboard, KeyboardAvoidingView, Dimensions, Platform, type TextInputInstance, type ScrollViewInstance } from "react-native";
+import { View, TextInput, Pressable, ScrollView, Keyboard, Platform, type TextInputInstance, type ScrollViewInstance } from "react-native";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AppCard, AppText, AppButton } from "../../../components";
@@ -169,8 +169,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
   const durationInput = useRef<TextInputInstance>(null);
   const noteInput = useRef<TextInputInstance>(null);
   const focusedInput = useRef<TextInputInstance | null>(null);
-  const scrollOffset = useRef(0);
-  const keyboardTop = useRef<number | null>(null);
+  const keyboardVisible = useRef(false);
 
   const { control, handleSubmit, formState: { errors, isDirty, isSubmitting } } = useForm<ActivityInput>({
     resolver: zodResolver(activitySchema),
@@ -187,25 +186,17 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
 
   const scrollFocusedInputIntoView = useCallback(() => {
     const input = focusedInput.current;
-    const bottomEdge = keyboardTop.current;
-    if (!input || bottomEdge === null) return;
-
-    input.measureInWindow((_x, y, _width, height) => {
-      const overlap = y + height + SPACING.md - bottomEdge;
-      if (overlap > 0) {
-        scrollRef.current?.scrollTo({ y: scrollOffset.current + overlap, animated: true });
-      }
-    });
+    if (!input) return;
+    scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(input, SPACING.md, true);
   }, []);
 
   useEffect(() => {
-    const showSubscription = Keyboard.addListener("keyboardDidShow", (event) => {
-      const screenY = event.endCoordinates.screenY;
-      keyboardTop.current = screenY > 0 ? screenY : (Dimensions.get("screen").height - event.endCoordinates.height);
-      requestAnimationFrame(() => requestAnimationFrame(scrollFocusedInputIntoView));
+    const showSubscription = Keyboard.addListener("keyboardDidShow", () => {
+      keyboardVisible.current = true;
+      requestAnimationFrame(scrollFocusedInputIntoView);
     });
     const hideSubscription = Keyboard.addListener("keyboardDidHide", () => {
-      keyboardTop.current = null;
+      keyboardVisible.current = false;
     });
 
     return () => {
@@ -216,7 +207,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
 
   const focusField = (input: TextInputInstance | null) => () => {
     focusedInput.current = input;
-    requestAnimationFrame(() => requestAnimationFrame(scrollFocusedInputIntoView));
+    if (keyboardVisible.current) requestAnimationFrame(scrollFocusedInputIntoView);
   };
 
   const submit = async (values: ActivityInput) => {
@@ -230,16 +221,15 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView
-        ref={scrollRef}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: SPACING.xxxl }}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        onScroll={(event) => { scrollOffset.current = event.nativeEvent.contentOffset.y; }}
-        scrollEventThrottle={16}
-      >
+    <ScrollView
+      ref={scrollRef}
+      style={{ flex: 1 }}
+      contentContainerStyle={{ paddingBottom: SPACING.xxxl }}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+      automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+      scrollsChildToFocus={Platform.OS === "android"}
+    >
       {/* Thời lượng */}
       <AppCard style={{ gap: SPACING.md }}>
         <AppText variant="subtitle" weight="bold">Bạn vận động bao lâu?</AppText>
@@ -335,7 +325,6 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
       />
 
       {onCancel && <AppButton title="Hủy" variant="outline" onPress={onCancel} />}
-      </ScrollView>
-    </KeyboardAvoidingView>
+    </ScrollView>
   );
 }
