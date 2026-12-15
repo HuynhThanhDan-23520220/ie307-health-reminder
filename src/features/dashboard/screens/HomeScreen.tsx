@@ -1,6 +1,10 @@
-import React, { useCallback, useState } from 'react';
+import React from 'react';
+import Bell from 'lucide-react-native/icons/bell';
+import Footprints from 'lucide-react-native/icons/footprints';
+import PersonStanding from 'lucide-react-native/icons/person-standing';
 import { StyleSheet, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useAuth } from '../../auth/hooks/useAuth';
+import { useDashboard } from '../useDashboard';
 import {
   AppButton,
   AppText,
@@ -10,50 +14,19 @@ import {
 import { ActivityQuickType, MainTabScreenProps } from '../../../app/navigation.types';
 import { COLORS, SPACING, useAppTheme } from '../../../theme';
 import { DeskSessionCard } from '../components/DeskSessionCard';
-import {
-  DashboardSummaryData,
-  INITIAL_DASHBOARD_DATA,
-} from '../types/dashboard.types';
+import { DailyProgressHeroCard } from '../components/DailyProgressHeroCard';
+import { WeeklyTrendChartCard } from '../components/WeeklyTrendChartCard';
 
 export type HomeScreenProps = MainTabScreenProps<'HomeTab'>;
 
-/**
- * Trang chủ theo phong cách đồng hồ để bàn:
- * Giữ giao diện tập trung vào bộ đếm phiên và thao tác nhanh, khôi phục hành vi e01df7e.
- */
-export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation, route }) => {
-  const { responsive } = useAppTheme();
-  const [dashboardData, setDashboardData] = useState<DashboardSummaryData>(
-    INITIAL_DASHBOARD_DATA,
-  );
+export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
+  const { user } = useAuth();
+  return <Dashboard key={user?.id} userId={user?.id} navigation={navigation} />;
+};
 
-  // Nhận dữ liệu cập nhật khi TV3 lưu thành công nhật ký và điều hướng quay về HomeTab
-  useFocusEffect(
-    useCallback(() => {
-      const addedMinutes = route.params?.lastLoggedMinutes;
-      const addedWater = route.params?.lastLoggedWaterMl;
-      if (addedMinutes || addedWater) {
-        setDashboardData((prev) => ({
-          ...prev,
-          todayMinutes: prev.todayMinutes + (addedMinutes ?? 0),
-          waterIntakeMl: prev.waterIntakeMl + (addedWater ?? 0),
-          completedSessionsToday: addedMinutes
-            ? prev.completedSessionsToday + 1
-            : prev.completedSessionsToday,
-          continuousSittingMinutes: addedMinutes ? 0 : prev.continuousSittingMinutes,
-          weeklyTrend: prev.weeklyTrend.map((day, idx) =>
-            idx === prev.weeklyTrend.length - 1
-              ? { ...day, minutes: day.minutes + (addedMinutes ?? 0) }
-              : day,
-          ),
-        }));
-        navigation.setParams({
-          lastLoggedMinutes: undefined,
-          lastLoggedWaterMl: undefined,
-        });
-      }
-    }, [navigation, route.params?.lastLoggedMinutes, route.params?.lastLoggedWaterMl]),
-  );
+function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> & { userId?: string }) {
+  const { responsive } = useAppTheme();
+  const { state, retry } = useDashboard(userId);
 
   const handleNavigateToActivityLog = (
     prefillMinutes: number,
@@ -66,67 +39,52 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation, route }) => 
   };
 
   const handleNavigateToReminders = () => {
-    navigation.navigate('RemindersTab', {
-      openCreateModal: true,
-    });
-  };
-
-  const handleQuickAddLocalDemo = (minutes: number, waterMl: number) => {
-    setDashboardData((prev) => ({
-      ...prev,
-      todayMinutes: prev.todayMinutes + minutes,
-      waterIntakeMl: prev.waterIntakeMl + waterMl,
-      completedSessionsToday: prev.completedSessionsToday + 1,
-      continuousSittingMinutes: 0,
-      weeklyTrend: prev.weeklyTrend.map((day, idx) =>
-        idx === prev.weeklyTrend.length - 1
-          ? { ...day, minutes: day.minutes + minutes }
-          : day,
-      ),
-    }));
+    navigation.navigate('RemindersTab');
   };
 
   return (
     <ScreenContainer>
-      <DeskSessionCard
-        key={dashboardData.continuousSittingMinutes}
-        initialMinutes={dashboardData.continuousSittingMinutes}
-        thresholdMinutes={dashboardData.sittingAlertThresholdMinutes}
-        onComplete={() => handleQuickAddLocalDemo(5, 0)}
-      />
+      {userId && (
+        <DeskSessionCard userId={userId} onSaved={() => {
+          if (navigation.isFocused()) retry();
+        }} />
+      )}
 
       <View style={styles.divider} />
 
-      <View style={styles.summarySection}>
-        <View style={styles.summaryRow}>
-          <View style={styles.summaryInfo}>
-            <AppText variant="caption" weight="bold" color={COLORS.textMuted}>
-              TÓM TẮT PHIÊN HÔM NAY (DEMO)
-            </AppText>
-            <AppText variant="subtitle" weight="bold" color={COLORS.textPrimary}>
-              {dashboardData.todayMinutes} / {dashboardData.dailyGoalMinutes} phút
-            </AppText>
-            <AppText variant="caption" color={COLORS.textSecondary}>
-              {dashboardData.completedSessionsToday} lượt · {dashboardData.waterIntakeMl} ml
-            </AppText>
-          </View>
-          <AppButton
-            title="Đặt lịch nhắc"
-            variant="outline"
-            onPress={handleNavigateToReminders}
-            style={styles.summaryButton}
-          />
-        </View>
-        <View style={styles.demoCheckInRow}>
-          <AppButton
-            title="Check-in nhanh (demo)"
-            variant="outline"
-            onPress={() => handleQuickAddLocalDemo(5, 150)}
-          />
-          <AppText variant="caption" color={COLORS.textMuted}>
-            Cộng +5 phút và +150 ml trong phiên (chưa lưu Nhật ký).
+      <View style={styles.summaryRow}>
+        <View style={styles.summaryInfo}>
+          <AppText variant="caption" weight="bold" color={COLORS.textMuted}>
+            VẬN ĐỘNG HÔM NAY
           </AppText>
+          {state.status === 'loading' && <AppText>Đang tải tiến độ…</AppText>}
+          {state.status === 'error' && (
+            <>
+              <AppText>Không tải được tiến độ hôm nay.</AppText>
+              <AppButton title="Thử lại" variant="outline" onPress={retry} />
+            </>
+          )}
+          {state.status === 'ready' && (
+            <>
+              {state.summary.userName && <AppText>{state.summary.userName}</AppText>}
+              <AppText variant="subtitle" weight="bold" color={COLORS.textPrimary}>
+                {state.summary.todayMinutes}
+                {state.summary.dailyGoalMinutes !== null && ` / ${state.summary.dailyGoalMinutes}`} phút
+              </AppText>
+              <AppText variant="caption" color={COLORS.textSecondary}>
+                {state.summary.completedSessionsToday} lượt
+              </AppText>
+              {state.summary.dailyGoalMinutes === null && <AppText>Chưa đặt mục tiêu</AppText>}
+            </>
+          )}
         </View>
+        <AppButton
+          icon={Bell}
+          title="Đặt lịch nhắc"
+          variant="outline"
+          onPress={handleNavigateToReminders}
+          style={styles.summaryButton}
+        />
       </View>
 
       <View style={styles.divider} />
@@ -142,12 +100,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation, route }) => 
           ]}
         >
           <AppButton
+            icon={PersonStanding}
             title="Vươn vai 5 phút"
             variant="outline"
             style={styles.quickButton}
             onPress={() => handleNavigateToActivityLog(5, 'stretch')}
           />
           <AppButton
+            icon={Footprints}
             title="Đi bộ 15 phút"
             variant="outline"
             style={styles.quickButton}
@@ -156,19 +116,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation, route }) => 
         </View>
       </View>
 
+      {state.status === 'ready' && (
+        <View style={styles.analytics}>
+          <DailyProgressHeroCard summary={state.summary} />
+          <WeeklyTrendChartCard summary={state.summary} />
+        </View>
+      )}
       <MedicalDisclaimerBanner />
     </ScreenContainer>
   );
-};
+}
 
 const styles = StyleSheet.create({
+  analytics: {
+    gap: SPACING.md,
+    marginBottom: SPACING.lg,
+  },
   divider: {
     height: 1,
     backgroundColor: COLORS.divider,
     marginVertical: SPACING.lg,
-  },
-  summarySection: {
-    gap: SPACING.md,
   },
   summaryRow: {
     flexDirection: 'row',
@@ -176,9 +143,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: SPACING.md,
-  },
-  demoCheckInRow: {
-    gap: SPACING.xs,
   },
   summaryInfo: {
     flex: 1,

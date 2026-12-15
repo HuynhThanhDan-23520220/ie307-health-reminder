@@ -1,149 +1,201 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Platform, StyleSheet, View } from 'react-native';
+import Play from 'lucide-react-native/icons/play';
+import Square from 'lucide-react-native/icons/square';
+import StretchHorizontal from 'lucide-react-native/icons/stretch-horizontal';
+import { AppState, StyleSheet, View } from 'react-native';
 import { AppButton, AppCard, AppText } from '../../../components';
 import { COLORS, RADIUS, SPACING } from '../../../theme';
-
-const CLOCK_FONT_FAMILY = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { activityRepo } from '../../activity-log/activityRepo';
+import { newRequestId } from '../../../utils/requestId';
 
 const formatTime = (seconds: number) =>
   [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
     .map((value) => String(value).padStart(2, '0'))
     .join(':');
 
-/** Bộ đếm trong phiên (demo cục bộ); đặt lịch thông báo hệ thống do màn hình Lịch nhắc đảm nhận. */
-export function DeskSessionCard({
-  initialMinutes,
-  thresholdMinutes,
-  onComplete,
-}: {
-  initialMinutes: number;
-  thresholdMinutes: number;
-  onComplete: () => void;
-}) {
-  const [now, setNow] = useState(() => Date.now());
-  const [seatedSince, setSeatedSince] = useState(() => Date.now() - initialMinutes * 60000);
-  const [breakEnd, setBreakEnd] = useState<number | null>(null);
-  const [snoozeUntil, setSnoozeUntil] = useState(0);
-  const [message, setMessage] = useState('Bản thử trong phiên · chưa đặt thông báo hệ thống.');
-  const completing = useRef(false);
+const MINUTE = 60_000;
+const BREAK_TIME = 5 * MINUTE;
+
+type Work = { kind: 'work'; start: number };
+type Rest = { kind: 'rest'; end: number; requestId: string };
+type PendingSave = { kind: 'save'; end: number; minutes: number; requestId: string };
+type Session = Work | Rest | PendingSave;
+
+function readSession(raw: string): Session | null {
+  const value = JSON.parse(raw);
+  if (value?.kind === 'work' && Number.isFinite(value.start)) return value;
+  if (!Number.isFinite(value?.end) || !value.requestId || typeof value.requestId !== 'string') {
+    return null;
+  }
+  // Phiên nghỉ từ bản trước chỉ lưu giờ kết thúc và mã yêu cầu.
+  if (value.kind === undefined || value.kind === 'rest') {
+    return { kind: 'rest', end: value.end, requestId: value.requestId };
+  }
+  if (value.kind === 'save' && Number.isInteger(value.minutes) && value.minutes >= 1 && value.minutes <= 5) {
+    return value;
+  }
+  return null;
+}
+
+export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: () => void }) {
+  const storageKey = `breakflow:desk-break:${userId}`;
+  const [now, setNow] = useState(Date.now);
+  const [session, setSession] = useState<Session | null>(null);
+  const [stoppedAt, setStoppedAt] = useState<number | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState('');
+  const pending = useRef(false);
+  const mounted = useRef(false);
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    const subscription = AppState.addEventListener('change', () => setNow(Date.now()));
+    mounted.current = true;
+    let active = true;
+    async function restore() {
+      try {
+        const raw = await AsyncStorage.getItem(storageKey);
+        if (!active || !raw) return;
+        setSession(readSession(raw));
+        setNow(Date.now());
+      } catch {
+        if (active) setMessage('Không thể khôi phục phiên trước.');
+      } finally {
+        if (active) setBusy(false);
+      }
+    }
+    void restore();
+    return () => {
+      active = false;
+      mounted.current = false;
+    };
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!session || session.kind === 'save') return;
+    const update = () => setNow(Date.now());
+    const timer = setInterval(update, 1000);
+    const subscription = AppState.addEventListener('change', update);
     return () => {
       clearInterval(timer);
       subscription.remove();
     };
-  }, []);
+  }, [session]);
 
-  const seated = Math.max(0, Math.floor((now - seatedSince) / 1000));
-  const remaining = breakEnd === null ? 0 : Math.max(0, Math.ceil((breakEnd - now) / 1000));
-  const progress = Math.min(100, (seated / Math.max(1, thresholdMinutes * 60)) * 100);
+  const changeSession = async (next: Session | null) => {
+    if (busy || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setMessage('');
+    try {
+      if (next) await AsyncStorage.setItem(storageKey, JSON.stringify(next));
+      else await AsyncStorage.removeItem(storageKey);
+      if (!mounted.current) return;
+      setStoppedAt(null);
+      setSession(next);
+      setNow(Date.now());
+      if (next?.kind !== 'save') return;
 
-  const finish = () => {
-    if (breakEnd === null || completing.current) return;
-    completing.current = true;
-    setBreakEnd(null);
-    setSeatedSince(Date.now());
-    setSnoozeUntil(0);
-    setMessage('Đã ghi nhận 5 phút nghỉ vào dashboard trong phiên này (chưa lưu Nhật ký).');
-    onComplete();
+      // Chốt số phút và mã yêu cầu trước khi gửi để lần thử lại vẫn ghi đúng lượt nghỉ cũ.
+      await activityRepo.create({
+        durationMinutes: next.minutes,
+        occurredAt: new Date(next.end),
+        note: `Đứng nghỉ ${next.minutes} phút`,
+      }, next.requestId);
+      const work: Work = { kind: 'work', start: Date.now() };
+      await AsyncStorage.setItem(storageKey, JSON.stringify(work));
+      if (!mounted.current) return;
+      setSession(work);
+      setNow(work.start);
+      setMessage(`Đã lưu ${next.minutes} phút nghỉ vào Nhật ký.`);
+      onSaved();
+    } catch {
+      setMessage(next?.kind === 'save'
+        ? 'Chưa thể xác nhận lưu. Hãy thử lại với lượt nghỉ này.'
+        : 'Không thể cập nhật phiên. Vui lòng thử lại.');
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
   };
 
-  return (
-    <AppCard
-      backgroundColor={COLORS.surface}
-      borderColor={breakEnd === null ? COLORS.divider : COLORS.primary}
-      style={styles.card}
-    >
-      <View style={styles.container}>
-        <AppText
-          variant="caption"
-          weight="bold"
-          color={breakEnd === null ? COLORS.textMuted : COLORS.primary}
-          style={styles.statusLabel}
-        >
-          {breakEnd === null
-            ? 'PHIÊN NGỒI HIỆN TẠI · BẢN THỬ TRONG PHIÊN'
-            : 'ĐANG NGHỈ 5 PHÚT · TRONG PHIÊN'}
-        </AppText>
+  const startWork = () => changeSession({ kind: 'work', start: Date.now() });
+  let title = 'CHƯA BẮT ĐẦU PHIÊN';
+  let seconds = 0;
+  let hint = 'Bắt đầu khi bạn ngồi vào bàn làm việc.';
+  let actions = <AppButton key="start" icon={Play} title="Bắt đầu phiên" loading={busy} onPress={startWork} />;
 
-        <AppText
-          variant="clock"
-          weight="bold"
-          color={breakEnd !== null && remaining === 0 ? COLORS.primary : COLORS.textPrimary}
-          maxFontSizeMultiplier={1.4}
-          style={styles.clockText}
-        >
-          {formatTime(breakEnd === null ? seated : remaining)}
-        </AppText>
-
-        <AppText variant="body" color={COLORS.textSecondary}>
-          {breakEnd === null
-            ? 'Một nhịp nghỉ nhỏ, thêm nhiều tỉnh táo.'
-            : remaining > 0
-              ? 'Thả lỏng vai. Hít thở. Đổi tư thế.'
-              : 'Đã đủ 5 phút. Xác nhận để ghi nhận lượt nghỉ trong phiên.'}
-        </AppText>
-
-        <View
-          accessibilityRole="progressbar"
-          accessibilityLabel="Thời gian ngồi so với ngưỡng nhắc"
-          accessibilityValue={{ min: 0, max: 100, now: Math.round(progress) }}
-          style={styles.progressTrack}
-        >
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${progress}%`,
-                backgroundColor: progress >= 100 ? COLORS.primary : COLORS.textPrimary,
-              },
-            ]}
+  if (session?.kind === 'work') {
+    title = 'PHIÊN LÀM VIỆC';
+    seconds = Math.max(0, Math.floor((now - session.start) / 1000));
+    hint = 'Một nhịp nghỉ nhỏ, thêm nhiều tỉnh táo.';
+    actions = (
+      <>
+        <AppButton
+          key="rest"
+          icon={StretchHorizontal}
+          title="Đứng nghỉ 5 phút"
+          loading={busy}
+          onPress={() => changeSession({ kind: 'rest', end: Date.now() + BREAK_TIME, requestId: newRequestId() })}
+        />
+        <AppButton icon={Square} title="Kết thúc phiên" variant="outline" disabled={busy} onPress={() => changeSession(null)} />
+      </>
+    );
+  } else if (session?.kind === 'rest') {
+    title = 'ĐANG NGHỈ';
+    seconds = Math.max(0, Math.ceil((session.end - now) / 1000));
+    hint = 'Thả lỏng vai. Hít thở. Đổi tư thế.';
+    const save = (end: number, minutes: number) =>
+      changeSession({ kind: 'save', end, minutes, requestId: session.requestId });
+    if (stoppedAt !== null) {
+      // Tính đến lúc bấm kết thúc, bỏ qua thời gian người dùng đọc xác nhận.
+      const elapsed = Math.max(0, stoppedAt - (session.end - BREAK_TIME));
+      const minutes = Math.floor(elapsed / MINUTE);
+      seconds = Math.floor(elapsed / 1000);
+      title = 'KẾT THÚC NGHỈ SỚM?';
+      hint = minutes ? `Nhật ký sẽ ghi nhận ${minutes} phút nghỉ.` : 'Chưa đủ 1 phút. Hủy lượt nghỉ sẽ không ghi vào Nhật ký.';
+      actions = (
+        <>
+          <AppButton
+            key="confirm"
+            title={minutes ? 'Kết thúc và lưu' : 'Hủy lượt nghỉ'}
+            loading={busy}
+            onPress={() => minutes ? save(stoppedAt, minutes) : startWork()}
           />
-        </View>
+          <AppButton title="Tiếp tục nghỉ" variant="outline" disabled={busy} onPress={() => setStoppedAt(null)} />
+        </>
+      );
+    } else if (seconds === 0) {
+      title = 'ĐÃ NGHỈ ĐỦ 5 PHÚT';
+      hint = 'Xác nhận để lưu vào Nhật ký.';
+      actions = <AppButton key="finish" title="Hoàn thành lượt nghỉ" loading={busy} onPress={() => save(session.end, 5)} />;
+    } else {
+      actions = (
+        <AppButton key="early" title="Kết thúc nghỉ" disabled={busy} onPress={() => {
+          const current = Date.now();
+          setNow(current);
+          if (current < session.end) setStoppedAt(current);
+        }} />
+      );
+    }
+  } else if (session?.kind === 'save') {
+    title = 'LƯỢT NGHỈ CHỜ LƯU';
+    seconds = session.minutes * 60;
+    hint = `Ghi nhận ${session.minutes} phút nghỉ vào Nhật ký.`;
+    actions = <AppButton key="retry" title="Thử lưu lại" loading={busy} onPress={() => changeSession(session)} />;
+  }
 
-        <AppText variant="caption" color={COLORS.textSecondary}>
-          Ngưỡng ngồi tham khảo (demo): {thresholdMinutes} phút
+  return (
+    <AppCard tone={session?.kind === 'rest' ? 'mint' : 'butter'} style={styles.card}>
+      <View style={styles.container}>
+        <AppText variant="caption" weight="bold" color={COLORS.textMuted} style={styles.statusLabel}>
+          {title}
         </AppText>
-
-        <View style={styles.actionStack}>
-          {breakEnd === null ? (
-            <AppButton
-              title="Đứng nghỉ 5 phút"
-              variant="primary"
-              onPress={() => {
-                completing.current = false;
-                const current = Date.now();
-                setNow(current);
-                setBreakEnd(current + 300000);
-              }}
-            />
-          ) : (
-            <AppButton
-              title={remaining > 0 ? 'Đang nghỉ…' : 'Hoàn thành lượt nghỉ'}
-              disabled={remaining > 0}
-              variant="primary"
-              onPress={finish}
-            />
-          )}
-
-          {breakEnd === null && (
-            <AppButton
-              title="Gia hạn 5 phút (bản thử)"
-              variant="outline"
-              onPress={() => {
-                setSnoozeUntil(Date.now() + 300000);
-                setMessage('Đã gia hạn trong bản thử; chưa thay đổi lịch hệ thống.');
-              }}
-            />
-          )}
-        </View>
-
+        <AppText variant="clock" weight="bold" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.4} style={styles.clockText}>
+          {formatTime(seconds)}
+        </AppText>
+        <AppText variant="body" color={COLORS.textSecondary}>{hint}</AppText>
+        <View style={styles.actionStack}>{actions}</View>
         <AppText variant="caption" color={COLORS.textMuted} accessibilityLiveRegion="polite">
-          {snoozeUntil > now
-            ? `Nhắc lại trong phiên sau ${formatTime(Math.ceil((snoozeUntil - now) / 1000))}. `
-            : ''}
           {message}
         </AppText>
       </View>
@@ -153,7 +205,7 @@ export function DeskSessionCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.xxl,
     marginBottom: 0,
   },
   container: {
@@ -163,20 +215,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   clockText: {
-    fontFamily: CLOCK_FONT_FAMILY,
     fontVariant: ['tabular-nums'],
     letterSpacing: 1,
     marginVertical: SPACING.xs,
-  },
-  progressTrack: {
-    height: 8,
-    borderRadius: RADIUS.full,
-    backgroundColor: COLORS.surfaceMuted,
-    overflow: 'hidden',
-    marginTop: SPACING.xs,
-  },
-  progressFill: {
-    height: '100%',
   },
   actionStack: {
     gap: SPACING.sm,

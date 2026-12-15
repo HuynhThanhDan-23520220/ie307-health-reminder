@@ -1,17 +1,35 @@
 import { registerRootComponent } from 'expo';
-import notifee from '@notifee/react-native';
+import * as Notifications from 'expo-notifications';
+import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import App from './App';
-import { handleNotificationEvent } from './src/features/reminders/services/notification-actions';
+import { REMINDER_ACTION_TASK } from './src/features/reminders/constants';
+import { handleNotificationResponse } from './src/features/reminders/services/notification-actions';
+import { registerForegroundPresentation } from './src/features/reminders/services/notification-setup';
 
 /**
- * [TV4] PHẢI đăng ký ở file entry, NGOÀI mọi component, TRƯỚC registerRootComponent.
- * Đây là nơi chạy khi người dùng bấm nút trên thông báo lúc app đang chạy ngầm hoặc đã bị tắt
- * (Android chạy dưới dạng Headless JS, không có giao diện).
+ * [TV4] PHẢI đăng ký ở file entry, NGOÀI mọi component, TRƯỚC registerRootComponent,
+ * để chạy được cả khi app được hệ điều hành đánh thức ngầm (không có giao diện).
  */
 if (Platform.OS !== 'web') {
-  notifee.onBackgroundEvent(async (event) => {
-    await handleNotificationEvent(event);
+  // Banner vẫn hiện khi app đang mở.
+  registerForegroundPresentation();
+
+  // Android: bấm nút trên thông báo lúc app ở nền hoặc đã tắt → hệ điều hành chạy task này.
+  TaskManager.defineTask(REMINDER_ACTION_TASK, async ({ data, error }) => {
+    if (error || !data || typeof data !== 'object' || !('actionIdentifier' in data)) return;
+    await handleNotificationResponse(data);
+  });
+  Notifications.registerTaskAsync(REMINDER_ACTION_TASK).catch(() => {
+    // Expo Go / web có thể không hỗ trợ task nền; listener bên dưới vẫn xử lý khi app còn chạy.
+  });
+
+  // App đang chạy (foreground hoặc nền) và iOS: bấm nút được giao tới listener này.
+  // Đăng ký ở đây (không phải trong component) để nhận cả response iOS giao lại khi đánh thức app ngầm.
+  Notifications.addNotificationResponseReceivedListener((response) => {
+    if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) {
+      void handleNotificationResponse(response);
+    }
   });
 }
 

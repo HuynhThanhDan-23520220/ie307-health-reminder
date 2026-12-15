@@ -1,5 +1,6 @@
-import notifee, { EventType } from '@notifee/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, render } from '@testing-library/react-native';
+import * as Notifications from 'expo-notifications';
 import {
   ACTION_DONE,
   ACTION_SNOOZE,
@@ -7,7 +8,7 @@ import {
   SNOOZE_MINUTES,
 } from '../src/features/reminders/constants';
 import { AuthProvider } from '../src/features/auth/providers/AuthProvider';
-import { handleNotificationEvent } from '../src/features/reminders/services/notification-actions';
+import { handleNotificationResponse } from '../src/features/reminders/services/notification-actions';
 import { supabase } from '../src/services/supabase';
 
 jest.mock('expo-linking', () => ({
@@ -51,8 +52,28 @@ const session = {
   },
 };
 
-beforeEach(() => {
+/** Tạo NotificationResponse giống expo-notifications giao cho listener/task. */
+function makeResponse(actionIdentifier: string, date = 1_765_000_000_000): Notifications.NotificationResponse {
+  return {
+    actionIdentifier,
+    notification: {
+      date,
+      request: {
+        identifier: 'rem:sched-1:5',
+        content: {
+          title: 'Đến giờ giải lao rồi! 🧘',
+          body: 'Đứng dậy vươn vai hoặc đi bộ vài phút nhé.',
+          data: { kind: 'reminder', scheduleId: 'sched-1', userId: session.user.id },
+        },
+        trigger: null,
+      },
+    },
+  } as unknown as Notifications.NotificationResponse;
+}
+
+beforeEach(async () => {
   jest.clearAllMocks();
+  await AsyncStorage.clear();
   jest.mocked(supabase.auth.getSession).mockResolvedValue({
     data: { session },
     error: null,
@@ -69,29 +90,51 @@ test('bấm Hoàn thành trên thông báo ghi 1 hoạt động 5 phút và bấ
     insert,
   } as unknown as ReturnType<typeof supabase.from>);
 
-  const event = {
-    type: EventType.ACTION_PRESS,
-    detail: {
-      pressAction: { id: ACTION_DONE },
-      notification: {
-        id: 'rem:sched-1:5',
-        data: { kind: 'reminder', scheduleId: 'sched-1', userId: session.user.id },
-      },
-    },
-  };
-
-  await handleNotificationEvent(event);
-  await handleNotificationEvent(event);
+  await handleNotificationResponse(makeResponse(ACTION_DONE));
+  // Giả lập dấu "đã xử lý" bị mất (vd. 2 tiến trình chạy song song) → vẫn chặn trùng ở tầng DB.
+  await AsyncStorage.clear();
+  await handleNotificationResponse(makeResponse(ACTION_DONE));
 
   expect(insert).toHaveBeenCalledTimes(2);
   expect(insert.mock.calls[0][0].duration_minutes).toBe(5);
   expect(insert.mock.calls[0][0].request_id).toBe(insert.mock.calls[1][0].request_id);
-  expect(notifee.cancelDisplayedNotification).toHaveBeenCalledWith('rem:sched-1:5');
-  expect(notifee.displayNotification).toHaveBeenCalledWith(
+  expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('rem:sched-1:5');
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
     expect.objectContaining({
-      title: 'Đã ghi nhận +5 phút vận động 🎉',
+      identifier: 'result:rem:sched-1:5',
+      content: expect.objectContaining({ title: 'Đã ghi nhận +5 phút vận động 🎉' }),
     }),
   );
+});
+
+test('cùng 1 lần bấm Hoàn thành được giao 2 lần (task nền + listener) chỉ ghi Nhật ký 1 lần', async () => {
+  const insert = jest.fn().mockResolvedValue({ error: null });
+  jest.mocked(supabase.from).mockReturnValue({
+    insert,
+  } as unknown as ReturnType<typeof supabase.from>);
+
+  await handleNotificationResponse(makeResponse(ACTION_DONE));
+  await handleNotificationResponse(makeResponse(ACTION_DONE));
+
+  expect(insert).toHaveBeenCalledTimes(1);
+});
+
+test('Hoàn thành lúc mất mạng không báo thành công sai và cho phép bấm lại', async () => {
+  const insert = jest
+    .fn()
+    .mockResolvedValueOnce({ error: { code: 'NETWORK', message: 'Network request failed' } })
+    .mockResolvedValueOnce({ error: null });
+  jest.mocked(supabase.from).mockReturnValue({
+    insert,
+  } as unknown as ReturnType<typeof supabase.from>);
+
+  await handleNotificationResponse(makeResponse(ACTION_DONE));
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenLastCalledWith(
+    expect.objectContaining({ content: expect.objectContaining({ title: 'Chưa lưu được hoạt động' }) }),
+  );
+
+  await handleNotificationResponse(makeResponse(ACTION_DONE));
+  expect(insert).toHaveBeenCalledTimes(2);
 });
 
 test('bấm Hoãn 5 phút chỉ gỡ thông báo đang hiện, đặt nhắc lại 1 lần, giữ lịch lặp gốc và không ghi Nhật ký', async () => {
@@ -102,42 +145,39 @@ test('bấm Hoãn 5 phút chỉ gỡ thông báo đang hiện, đặt nhắc l�
 
   const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
 
-  await handleNotificationEvent({
-    type: EventType.ACTION_PRESS,
-    detail: {
-      pressAction: { id: ACTION_SNOOZE },
-      notification: {
-        id: 'rem:sched-1:5',
-        data: { kind: 'reminder', scheduleId: 'sched-1', userId: session.user.id },
-      },
-    },
-  });
+  await handleNotificationResponse(makeResponse(ACTION_SNOOZE));
 
   expect(insert).not.toHaveBeenCalled();
-  expect(notifee.cancelDisplayedNotification).toHaveBeenCalledWith('rem:sched-1:5');
-  expect(notifee.cancelTriggerNotifications).not.toHaveBeenCalled();
-  expect(notifee.cancelAllNotifications).not.toHaveBeenCalled();
-  expect(notifee.createTriggerNotification).toHaveBeenCalledWith(
-    expect.objectContaining({ id: 'snooze:sched-1' }),
+  expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('rem:sched-1:5');
+  expect(Notifications.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+  expect(Notifications.cancelAllScheduledNotificationsAsync).not.toHaveBeenCalled();
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
     expect.objectContaining({
-      timestamp: 1_700_000_000_000 + SNOOZE_MINUTES * 60 * 1000,
+      identifier: 'snooze:sched-1',
+      trigger: expect.objectContaining({
+        type: 'date',
+        date: 1_700_000_000_000 + SNOOZE_MINUTES * 60 * 1000,
+      }),
     }),
   );
-  const triggerArg = jest.mocked(notifee.createTriggerNotification).mock.calls[0][1];
-  expect('repeatFrequency' in triggerArg).toBe(false);
   nowSpy.mockRestore();
 });
 
+test('đọc được data dạng chuỗi JSON (dataString) mà task nền Android gửi tới', async () => {
+  const response = makeResponse(ACTION_SNOOZE);
+  const content = response.notification.request.content as unknown as Record<string, unknown>;
+  content.dataString = JSON.stringify(content.data);
+  delete content.data;
+
+  await handleNotificationResponse(response);
+
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+    expect.objectContaining({ identifier: 'snooze:sched-1' }),
+  );
+});
+
 test('chạm thân thông báo trả về deep link mở Nhật ký', async () => {
-  const url = await handleNotificationEvent({
-    type: EventType.PRESS,
-    detail: {
-      notification: {
-        id: 'rem:sched-1:5',
-        data: { kind: 'reminder', scheduleId: 'sched-1', userId: session.user.id },
-      },
-    },
-  });
+  const url = await handleNotificationResponse(makeResponse(Notifications.DEFAULT_ACTION_IDENTIFIER));
 
   expect(url).toBe(LOG_DEEP_LINK);
 });
@@ -150,5 +190,6 @@ test('đăng xuất hủy toàn bộ lời nhắc của tài khoản cũ', async
     authCallback('SIGNED_OUT', null);
   });
 
-  expect(notifee.cancelAllNotifications).toHaveBeenCalledTimes(1);
+  expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
+  expect(Notifications.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
 });

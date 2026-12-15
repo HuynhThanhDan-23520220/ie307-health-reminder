@@ -1,50 +1,56 @@
-/**
- * ============================================================================
- * DESIGN SYSTEM & TOKENS
- * Cảm hứng đồng hồ để bàn: nền trắng ngà, chữ đen mực, cam đậm cho hành động chính
- * ============================================================================
- */
-
+// LittleSteps dùng xanh đậm cho chữ và thao tác chính, màu sáng làm nền thẻ.
 export const COLORS = {
-  // Màu chủ đạo: Cam đậm (hành động chính & trạng thái tới giờ nghỉ)
-  primary: '#C83E0B',
-  primaryLight: '#FBECE5',
-  primarySoft: '#E6BFB0',
-  primaryDark: '#9A2E07',
+  primary: '#084B35',
+  primaryLight: '#E4F3DA',
+  primarySoft: '#B9E76A',
+  primaryDark: '#063927',
+  accent: '#945020',
+  accentLight: '#FFE4CB',
+  accentSoft: '#FFBC89',
+  butter: '#FFE482',
 
-  // Màu nhấn đồng bộ với cam đậm
-  accent: '#C83E0B',
-  accentLight: '#FBECE5',
-  accentSoft: '#E6BFB0',
+  emerald: '#24643F',
+  emeraldLight: '#E5F5E9',
+  hydration: '#235978',
+  hydrationLight: '#E0F0FA',
 
-  // Alias giữ tương thích các import cũ
-  emerald: '#166534',
-  emeraldLight: '#E7F5EC',
-  hydration: '#C83E0B',
-  hydrationLight: '#FBECE5',
+  success: '#21633F',
+  successLight: '#E5F5E9',
+  warning: '#834112',
+  warningLight: '#FFF2C2',
+  danger: '#AE3036',
+  dangerLight: '#FFE9E7',
 
-  // Màu trạng thái
-  success: '#166534',
-  successLight: '#E7F5EC',
-  warning: '#B45309',
-  warningLight: '#FEF3C7',
-  danger: '#B91C1C',
-  dangerLight: '#FDECEC',
-
-  // Màu nền & Bề mặt (Trắng ngà & Trắng sạch)
-  background: '#F6F3EC',
+  background: '#FAFAF3',
   surface: '#FFFFFF',
-  surfaceMuted: '#ECE7DC',
-
-  // Màu chữ (Tương phản rõ trên nền trắng ngà / trắng)
-  textPrimary: '#141413',
-  textSecondary: '#524E47',
-  textMuted: '#6B665D',
+  surfaceMuted: '#EAF0E6',
+  textPrimary: '#103728',
+  textSecondary: '#39594D',
+  textMuted: '#526659',
   textOnPrimary: '#FFFFFF',
+  border: '#829588',
+  divider: '#DAE5D9',
+} as const;
 
-  // Viền & phân cách
-  border: '#CFC9BC',
-  divider: '#DED9CE',
+export const FONTS = {
+  normal: 'BeVietnamPro_400Regular',
+  '500': 'BeVietnamPro_500Medium',
+  '600': 'BeVietnamPro_600SemiBold',
+  bold: 'BeVietnamPro_700Bold',
+  clock: 'DMSans_700Bold',
+} as const;
+
+export const BENTO = {
+  plain: COLORS.surface,
+  mint: COLORS.primaryLight,
+  peach: COLORS.accentLight,
+  sky: COLORS.hydrationLight,
+  butter: COLORS.butter,
+} as const;
+
+export const SHADOWS = {
+  card: '0px 2px 3px rgba(6,57,39,0.04), 0px 5px 14px rgba(6,57,39,0.05)',
+  action: '0px 3px 8px rgba(6,57,39,0.12)',
 } as const;
 
 export const SPACING = {
@@ -59,19 +65,20 @@ export const SPACING = {
 
 export const RADIUS = {
   sm: 10,
-  md: 12,
+  md: 14,
   lg: 16,
   xl: 20,
+  xxl: 24,
   full: 9999,
 } as const;
 
 export const FONT_SIZES = {
   caption: 12,
-  bodySmall: 13,
+  bodySmall: 14,
   body: 15,
   subtitle: 17,
   title: 20,
-  heading: 24,
+  heading: 26,
   hero: 32,
   clock: 48,
 } as const;

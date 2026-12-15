@@ -9,7 +9,7 @@ import { useNotificationEvents } from '../features/reminders/hooks/useNotificati
 import { COLORS, useAppTheme } from '../theme';
 import { appLinkingConfig } from './linking';
 import { MainTabParamList } from './navigation.types';
-import ActivityLogScreen from '../features/activity-log/screens/ActivityLogScreen';
+import { ActivityLogTab } from './ActivityLogTab';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
@@ -57,12 +57,12 @@ export const AppNavigator: React.FC = () => {
           component={HomeScreen}
           options={{
             title: 'Trang chủ',
-            headerTitle: 'BreakFlow',
+            headerTitle: 'LittleSteps',
           }}
         />
         <Tab.Screen
           name="ActivityLogTab"
-          component={ActivityLogScreen}
+          component={ActivityLogTab}
           options={{
             title: 'Nhật ký',
             headerTitle: 'Nhật ký vận động',

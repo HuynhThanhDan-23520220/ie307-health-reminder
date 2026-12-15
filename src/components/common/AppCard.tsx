@@ -1,8 +1,9 @@
 import React from 'react';
 import { View, ViewProps, StyleSheet } from 'react-native';
-import { COLORS, RADIUS, SPACING, useAppTheme } from '../../theme';
+import { BENTO, COLORS, RADIUS, SHADOWS, SPACING, useAppTheme } from '../../theme';
 
 export interface AppCardProps extends ViewProps {
+  tone?: keyof typeof BENTO;
   backgroundColor?: string;
   borderColor?: string;
   padding?: number;
@@ -13,8 +14,9 @@ export interface AppCardProps extends ViewProps {
  * Form nhập vận động và Lịch nhắc.
  */
 export const AppCard: React.FC<AppCardProps> = ({
-  backgroundColor = COLORS.surface,
-  borderColor = COLORS.divider,
+  tone = 'plain',
+  backgroundColor = BENTO[tone],
+  borderColor = tone === 'plain' ? COLORS.divider : 'transparent',
   padding,
   style,
   children,
@@ -43,7 +45,8 @@ export const AppCard: React.FC<AppCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.xl,
+    boxShadow: SHADOWS.card,
     borderWidth: 1,
     marginBottom: SPACING.md,
   },
