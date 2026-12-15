@@ -64,8 +64,6 @@
 
 ### 3.4. Lưu ý bắt buộc: quên mật khẩu hiện chỉ dùng được trên Web
 
-> **Người thực hiện hiện chỉ thêm Redirect URL cho Web/localhost trên Supabase Cloud. Luồng quên mật khẩu đã được thử thành công trên Web. App build Android/iOS hiện chưa dùng được tính năng này với cấu hình Cloud đang có.**
-
 - Đã có code gửi email, nhận callback và đặt mật khẩu mới; có code tiếp nhận link trên mobile nhưng chưa đủ cấu hình để coi app build đã hỗ trợ.
 - Trước khi dùng trên app build, cần thêm `littlesteps://auth/reset-password` vào Redirect URLs của Supabase, đối chiếu scheme trong bản cài, rồi thử mở email quay lại app trên thiết bị thật.
 - Với PKCE, mở link trong cùng app/thiết bị hoặc browser profile đã gửi yêu cầu. Link hết hạn/đã dùng hoặc mất code verifier thì yêu cầu email mới.
