@@ -140,6 +140,71 @@ test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật
   expect(await screen.findByText('30 / 30 phút')).toBeOnTheScreen();
 });
 
+async function pressTimer(name: string) {
+  await fireEvent.press(await screen.findByRole('button', { name }));
+}
+
+async function advanceSeconds(seconds: number) {
+  await act(() => jest.advanceTimersByTimeAsync(seconds * 1000));
+}
+
+test('đồng hồ chỉ chạy khi bắt đầu, khôi phục phiên làm việc và dừng khi kết thúc', async () => {
+  const { insert } = mockDashboard([]);
+  await renderDashboard();
+  await screen.findByText('0 / 30 phút');
+  await advanceSeconds(5);
+  expect(screen.getByText('00:00:00')).toBeOnTheScreen();
+  await pressTimer('Bắt đầu phiên');
+  await advanceSeconds(10);
+  await screen.unmount();
+  jest.setSystemTime(Date.now() + 5000);
+  await renderDashboard();
+  expect(await screen.findByText('00:00:15')).toBeOnTheScreen();
+  await pressTimer('Kết thúc phiên');
+  await advanceSeconds(3);
+  expect(screen.getByText('00:00:00')).toBeOnTheScreen();
+  expect(await AsyncStorage.getItem('breakflow:desk-break:tv1')).toBeNull();
+  expect(insert).not.toHaveBeenCalled();
+});
+
+test('nghỉ dưới một phút có thể tiếp tục hoặc hủy và không ghi Nhật ký', async () => {
+  const { insert } = mockDashboard([]);
+  await renderDashboard();
+  await pressTimer('Bắt đầu phiên');
+  await pressTimer('Đứng nghỉ 5 phút');
+  await advanceSeconds(30);
+  await pressTimer('Kết thúc nghỉ');
+  await advanceSeconds(5);
+  await pressTimer('Tiếp tục nghỉ');
+  expect(screen.getByText('00:04:25')).toBeOnTheScreen();
+  await pressTimer('Kết thúc nghỉ');
+  await pressTimer('Hủy lượt nghỉ');
+  expect(screen.getByText('PHIÊN LÀM VIỆC')).toBeOnTheScreen();
+  expect(insert).not.toHaveBeenCalled();
+});
+
+test('kết thúc sau 2 phút 45 giây giữ đúng số phút và thời điểm khi mở lại để thử lưu', async () => {
+  const { insert } = mockDashboard([]);
+  await renderDashboard();
+  await pressTimer('Bắt đầu phiên');
+  await pressTimer('Đứng nghỉ 5 phút');
+  await advanceSeconds(165);
+  const stopped = new Date().toISOString();
+  await pressTimer('Kết thúc nghỉ');
+  expect(screen.getByText('Nhật ký sẽ ghi nhận 2 phút nghỉ.')).toBeOnTheScreen();
+  await advanceSeconds(20);
+  insert.mockRejectedValueOnce(new Error('offline'));
+  await pressTimer('Kết thúc và lưu');
+  expect(await screen.findByText(/Chưa thể xác nhận lưu/)).toBeOnTheScreen();
+  await screen.unmount();
+  jest.setSystemTime(Date.now() + 300000);
+  await renderDashboard();
+  await pressTimer('Thử lưu lại');
+  expect(await screen.findByText('2 / 30 phút')).toBeOnTheScreen();
+  expect(insert.mock.calls[0][0]).toMatchObject({ duration_minutes: 2, occurred_at: stopped });
+  expect(insert.mock.calls[1][0]).toEqual(insert.mock.calls[0][0]);
+});
+
 test('hoàn thành lượt nghỉ sau khi trở lại ứng dụng lưu đúng một lần và tải lại tiến độ', async () => {
   const appStateListeners: ((state: 'active' | 'background') => void)[] = [];
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, handler) => {
@@ -152,7 +217,8 @@ test('hoàn thành lượt nghỉ sau khi trở lại ứng dụng lưu đúng m
   expect(await screen.findByText('20 / 30 phút')).toBeOnTheScreen();
   expect(screen.getByText('00:00:00')).toBeOnTheScreen();
 
-  await fireEvent.press(screen.getByRole('button', { name: 'Đứng nghỉ 5 phút' }));
+  await pressTimer('Bắt đầu phiên');
+  await pressTimer('Đứng nghỉ 5 phút');
   expect(screen.getByText('00:05:00')).toBeOnTheScreen();
 
   const t0 = Date.now();
@@ -181,7 +247,8 @@ test('hoàn thành lượt nghỉ sau khi trở lại ứng dụng lưu đúng m
 test('mở lại ứng dụng và thử lại sau mất mạng vẫn dùng cùng mã lượt nghỉ', async () => {
   const { insert } = mockDashboard([]);
   await renderDashboard();
-  await fireEvent.press(await screen.findByRole('button', { name: 'Đứng nghỉ 5 phút' }));
+  await pressTimer('Bắt đầu phiên');
+  await pressTimer('Đứng nghỉ 5 phút');
   await screen.unmount();
   jest.setSystemTime(Date.now() + 310000);
   await renderDashboard();
@@ -191,11 +258,11 @@ test('mở lại ứng dụng và thử lại sau mất mạng vẫn dùng cùng
   expect(await screen.findByText(/Chưa thể xác nhận lưu/)).toBeOnTheScreen();
   expect(screen.getByText('0 / 30 phút')).toBeOnTheScreen();
   await act(() => jest.advanceTimersByTimeAsync(700));
-  await fireEvent.press(finish);
+  await pressTimer('Thử lưu lại');
   expect(await screen.findByText('5 / 30 phút')).toBeOnTheScreen();
   expect(insert).toHaveBeenCalledTimes(2);
   expect(insert.mock.calls[0][0]).toEqual(insert.mock.calls[1][0]);
-  expect(await AsyncStorage.getItem('breakflow:desk-break:tv1')).toBeNull();
+  expect(screen.getByText('PHIÊN LÀM VIỆC')).toBeOnTheScreen();
 });
 
 test('kết quả hoàn thành từ TV4 làm mới dữ liệu, không ghi thêm hoạt động', async () => {

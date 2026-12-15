@@ -13,129 +13,186 @@ const formatTime = (seconds: number) =>
     .map((value) => String(value).padStart(2, '0'))
     .join(':');
 
-type BreakSession = { end: number; requestId: string };
+const MINUTE = 60_000;
+const BREAK_TIME = 5 * MINUTE;
+
+type Work = { kind: 'work'; start: number };
+type Rest = { kind: 'rest'; end: number; requestId: string };
+type PendingSave = { kind: 'save'; end: number; minutes: number; requestId: string };
+type Session = Work | Rest | PendingSave;
+
+function readSession(raw: string): Session | null {
+  const value = JSON.parse(raw);
+  if (value?.kind === 'work' && Number.isFinite(value.start)) return value;
+  if (!Number.isFinite(value?.end) || !value.requestId || typeof value.requestId !== 'string') {
+    return null;
+  }
+  // Phiên nghỉ từ bản trước chỉ lưu giờ kết thúc và mã yêu cầu.
+  if (value.kind === undefined || value.kind === 'rest') {
+    return { kind: 'rest', end: value.end, requestId: value.requestId };
+  }
+  if (value.kind === 'save' && Number.isInteger(value.minutes) && value.minutes >= 1 && value.minutes <= 5) {
+    return value;
+  }
+  return null;
+}
 
 export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: () => void }) {
   const storageKey = `breakflow:desk-break:${userId}`;
-  const [now, setNow] = useState(() => Date.now());
-  const [seatedSince, setSeatedSince] = useState(() => Date.now());
-  const [session, setSession] = useState<BreakSession | null>(null);
-  const breakEnd = session?.end ?? null;
+  const [now, setNow] = useState(Date.now);
+  const [session, setSession] = useState<Session | null>(null);
+  const [stoppedAt, setStoppedAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('');
   const pending = useRef(false);
+  const mounted = useRef(false);
 
   useEffect(() => {
+    mounted.current = true;
     let active = true;
     async function restore() {
       try {
         const raw = await AsyncStorage.getItem(storageKey);
         if (!active || !raw) return;
-        const saved = JSON.parse(raw);
-        if (Number.isFinite(saved?.end) && typeof saved.requestId === 'string' && saved.requestId) {
-          setSession(saved);
-        }
+        setSession(readSession(raw));
+        setNow(Date.now());
       } catch {
-        if (active) setMessage('Không thể khôi phục phiên nghỉ trước.');
+        if (active) setMessage('Không thể khôi phục phiên trước.');
       } finally {
         if (active) setBusy(false);
       }
     }
     void restore();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      mounted.current = false;
+    };
   }, [storageKey]);
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    const subscription = AppState.addEventListener('change', () => setNow(Date.now()));
+    if (!session || session.kind === 'save') return;
+    const update = () => setNow(Date.now());
+    const timer = setInterval(update, 1000);
+    const subscription = AppState.addEventListener('change', update);
     return () => {
       clearInterval(timer);
       subscription.remove();
     };
-  }, []);
+  }, [session]);
 
-  const seated = Math.max(0, Math.floor((now - seatedSince) / 1000));
-  const remaining = breakEnd === null ? 0 : Math.max(0, Math.ceil((breakEnd - now) / 1000));
-  const handleBreak = async () => {
-    if (busy || pending.current || remaining > 0) return;
+  const changeSession = async (next: Session | null) => {
+    if (busy || pending.current) return;
     pending.current = true;
     setBusy(true);
     setMessage('');
     try {
-      if (!session) {
-        const current = Date.now();
-        const next = { end: current + 300000, requestId: newRequestId() };
-        await AsyncStorage.setItem(storageKey, JSON.stringify(next));
-        setNow(Date.now());
-        setSession(next);
-        return;
-      }
+      if (next) await AsyncStorage.setItem(storageKey, JSON.stringify(next));
+      else await AsyncStorage.removeItem(storageKey);
+      if (!mounted.current) return;
+      setStoppedAt(null);
+      setSession(next);
+      setNow(Date.now());
+      if (next?.kind !== 'save') return;
+
+      // Chốt số phút và mã yêu cầu trước khi gửi để lần thử lại vẫn ghi đúng lượt nghỉ cũ.
       await activityRepo.create({
-        durationMinutes: 5,
-        occurredAt: new Date(session.end),
-        note: 'Đứng nghỉ 5 phút',
-      }, session.requestId);
-      await AsyncStorage.removeItem(storageKey);
-      setSession(null);
-      setSeatedSince(Date.now());
-      setMessage('Đã lưu 5 phút nghỉ vào Nhật ký.');
+        durationMinutes: next.minutes,
+        occurredAt: new Date(next.end),
+        note: `Đứng nghỉ ${next.minutes} phút`,
+      }, next.requestId);
+      const work: Work = { kind: 'work', start: Date.now() };
+      await AsyncStorage.setItem(storageKey, JSON.stringify(work));
+      if (!mounted.current) return;
+      setSession(work);
+      setNow(work.start);
+      setMessage(`Đã lưu ${next.minutes} phút nghỉ vào Nhật ký.`);
       onSaved();
     } catch {
-      setMessage(session
+      setMessage(next?.kind === 'save'
         ? 'Chưa thể xác nhận lưu. Hãy thử lại với lượt nghỉ này.'
-        : 'Không thể bắt đầu lượt nghỉ. Hãy thử lại.');
+        : 'Không thể cập nhật phiên. Vui lòng thử lại.');
     } finally {
       pending.current = false;
       setBusy(false);
     }
   };
 
-  return (
-    <AppCard
-      backgroundColor={COLORS.surface}
-      borderColor={breakEnd === null ? COLORS.divider : COLORS.primary}
-      style={styles.card}
-    >
-      <View style={styles.container}>
-        <AppText
-          variant="caption"
-          weight="bold"
-          color={breakEnd === null ? COLORS.textMuted : COLORS.primary}
-          style={styles.statusLabel}
-        >
-          {breakEnd === null
-            ? 'THỜI GIAN PHIÊN HIỆN TẠI'
-            : 'ĐANG NGHỈ 5 PHÚT · TRONG PHIÊN'}
-        </AppText>
+  const startWork = () => changeSession({ kind: 'work', start: Date.now() });
+  let title = 'CHƯA BẮT ĐẦU PHIÊN';
+  let seconds = 0;
+  let hint = 'Bắt đầu khi bạn ngồi vào bàn làm việc.';
+  let actions = <AppButton key="start" title="Bắt đầu phiên" loading={busy} onPress={startWork} />;
 
-        <AppText
-          variant="clock"
-          weight="bold"
-          color={breakEnd !== null && remaining === 0 ? COLORS.primary : COLORS.textPrimary}
-          maxFontSizeMultiplier={1.4}
-          style={styles.clockText}
-        >
-          {formatTime(breakEnd === null ? seated : remaining)}
-        </AppText>
-
-        <AppText variant="body" color={COLORS.textSecondary}>
-          {breakEnd === null
-            ? 'Một nhịp nghỉ nhỏ, thêm nhiều tỉnh táo.'
-            : remaining > 0
-              ? 'Thả lỏng vai. Hít thở. Đổi tư thế.'
-              : 'Đã đủ 5 phút. Xác nhận để lưu vào Nhật ký.'}
-        </AppText>
-
-        <View style={styles.actionStack}>
+  if (session?.kind === 'work') {
+    title = 'PHIÊN LÀM VIỆC';
+    seconds = Math.max(0, Math.floor((now - session.start) / 1000));
+    hint = 'Một nhịp nghỉ nhỏ, thêm nhiều tỉnh táo.';
+    actions = (
+      <>
+        <AppButton
+          key="rest"
+          title="Đứng nghỉ 5 phút"
+          loading={busy}
+          onPress={() => changeSession({ kind: 'rest', end: Date.now() + BREAK_TIME, requestId: newRequestId() })}
+        />
+        <AppButton title="Kết thúc phiên" variant="outline" disabled={busy} onPress={() => changeSession(null)} />
+      </>
+    );
+  } else if (session?.kind === 'rest') {
+    title = 'ĐANG NGHỈ';
+    seconds = Math.max(0, Math.ceil((session.end - now) / 1000));
+    hint = 'Thả lỏng vai. Hít thở. Đổi tư thế.';
+    const save = (end: number, minutes: number) =>
+      changeSession({ kind: 'save', end, minutes, requestId: session.requestId });
+    if (stoppedAt !== null) {
+      // Tính đến lúc bấm kết thúc, bỏ qua thời gian người dùng đọc xác nhận.
+      const elapsed = Math.max(0, stoppedAt - (session.end - BREAK_TIME));
+      const minutes = Math.floor(elapsed / MINUTE);
+      seconds = Math.floor(elapsed / 1000);
+      title = 'KẾT THÚC NGHỈ SỚM?';
+      hint = minutes ? `Nhật ký sẽ ghi nhận ${minutes} phút nghỉ.` : 'Chưa đủ 1 phút. Hủy lượt nghỉ sẽ không ghi vào Nhật ký.';
+      actions = (
+        <>
           <AppButton
-            title={!session ? 'Đứng nghỉ 5 phút' : remaining > 0 ? 'Đang nghỉ…' : 'Hoàn thành lượt nghỉ'}
+            key="confirm"
+            title={minutes ? 'Kết thúc và lưu' : 'Hủy lượt nghỉ'}
             loading={busy}
-            disabled={remaining > 0}
-            variant="primary"
-            onPress={handleBreak}
+            onPress={() => minutes ? save(stoppedAt, minutes) : startWork()}
           />
-        </View>
+          <AppButton title="Tiếp tục nghỉ" variant="outline" disabled={busy} onPress={() => setStoppedAt(null)} />
+        </>
+      );
+    } else if (seconds === 0) {
+      title = 'ĐÃ NGHỈ ĐỦ 5 PHÚT';
+      hint = 'Xác nhận để lưu vào Nhật ký.';
+      actions = <AppButton key="finish" title="Hoàn thành lượt nghỉ" loading={busy} onPress={() => save(session.end, 5)} />;
+    } else {
+      actions = (
+        <AppButton key="early" title="Kết thúc nghỉ" disabled={busy} onPress={() => {
+          const current = Date.now();
+          setNow(current);
+          if (current < session.end) setStoppedAt(current);
+        }} />
+      );
+    }
+  } else if (session?.kind === 'save') {
+    title = 'LƯỢT NGHỈ CHỜ LƯU';
+    seconds = session.minutes * 60;
+    hint = `Ghi nhận ${session.minutes} phút nghỉ vào Nhật ký.`;
+    actions = <AppButton key="retry" title="Thử lưu lại" loading={busy} onPress={() => changeSession(session)} />;
+  }
 
+  return (
+    <AppCard backgroundColor={COLORS.surface} borderColor={COLORS.divider} style={styles.card}>
+      <View style={styles.container}>
+        <AppText variant="caption" weight="bold" color={COLORS.textMuted} style={styles.statusLabel}>
+          {title}
+        </AppText>
+        <AppText variant="clock" weight="bold" maxFontSizeMultiplier={1.4} style={styles.clockText}>
+          {formatTime(seconds)}
+        </AppText>
+        <AppText variant="body" color={COLORS.textSecondary}>{hint}</AppText>
+        <View style={styles.actionStack}>{actions}</View>
         <AppText variant="caption" color={COLORS.textMuted} accessibilityLiveRegion="polite">
           {message}
         </AppText>
