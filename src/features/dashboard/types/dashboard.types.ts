@@ -11,18 +11,10 @@ export interface DailyTrendItem {
 }
 
 export interface DashboardSummaryData {
-  userName: string;
-  todayMinutes: number;                     // Tổng số phút vận động hôm nay
-  dailyGoalMinutes: number;                 // Mục tiêu phút vận động/ngày (VD: 30 phút)
-  completedSessionsToday: number;           // Số lần đứng dậy vận động hôm nay
-  currentStreakDays: number;                // Chuỗi ngày liên tiếp đạt chuẩn
-  longestStreakDays: number;                // Kỷ lục chuỗi ngày dài nhất
-  waterIntakeMl: number;                    // Lượng nước đã uống hôm nay (ml)
-  baseWaterGoalMl: number;                  // Mục tiêu nước cơ bản (ml)
-  continuousSittingMinutes: number;         // Thời gian đang ngồi liên tục hiện tại (phút)
-  sittingAlertThresholdMinutes: number;     // Ngưỡng cảnh báo ngồi lâu do người dùng đặt (phút)
-  lastWeekAverageMinutes: number;           // Trung bình phút/ngày của tuần trước
-  weeklyTrend: DailyTrendItem[];            // Dữ liệu 7 ngày trong tuần hiện tại
+  userName: string | null;
+  todayMinutes: number;
+  dailyGoalMinutes: number | null;
+  completedSessionsToday: number;
 }
 
 /**
@@ -57,27 +49,4 @@ export const calculateRecommendedWaterMl = (
 ): number => {
   const extraHydrationMl = Math.floor(todayActivityMinutes / 15) * 150;
   return baseWaterGoalMl + extraHydrationMl;
-};
-
-export const INITIAL_DASHBOARD_DATA: DashboardSummaryData = {
-  userName: 'Bùi Công Danh',
-  todayMinutes: 20,
-  dailyGoalMinutes: 30,
-  completedSessionsToday: 4,
-  currentStreakDays: 5,
-  longestStreakDays: 12,
-  waterIntakeMl: 1200,
-  baseWaterGoalMl: 1800,
-  continuousSittingMinutes: 65,
-  sittingAlertThresholdMinutes: 60,
-  lastWeekAverageMinutes: 22,
-  weeklyTrend: [
-    { dayLabel: 'T2', minutes: 28, goalMinutes: 30 },
-    { dayLabel: 'T3', minutes: 35, goalMinutes: 30 },
-    { dayLabel: 'T4', minutes: 25, goalMinutes: 30 },
-    { dayLabel: 'T5', minutes: 30, goalMinutes: 30 },
-    { dayLabel: 'T6', minutes: 26, goalMinutes: 30 },
-    { dayLabel: 'T7', minutes: 18, goalMinutes: 30 },
-    { dayLabel: 'CN', minutes: 20, goalMinutes: 30 },
-  ],
 };

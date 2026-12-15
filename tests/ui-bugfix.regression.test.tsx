@@ -572,7 +572,7 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
     await render(
       <SafeAreaProvider>
         <LayoutProvider>
-          <AppNavigator />
+          <AuthProvider><AppNavigator /></AuthProvider>
         </LayoutProvider>
       </SafeAreaProvider>,
     );

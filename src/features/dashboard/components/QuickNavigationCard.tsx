@@ -7,7 +7,6 @@ import { COLORS, SPACING, useAppTheme } from '../../../theme';
 export interface QuickNavigationCardProps {
   onNavigateToActivityLog: (prefillMinutes: number, activityType: ActivityQuickType) => void;
   onNavigateToReminders: () => void;
-  onQuickAddLocalDemo: (minutes: number, waterMl: number) => void;
 }
 
 /**
@@ -17,7 +16,6 @@ export interface QuickNavigationCardProps {
 export const QuickNavigationCard: React.FC<QuickNavigationCardProps> = ({
   onNavigateToActivityLog,
   onNavigateToReminders,
-  onQuickAddLocalDemo,
 }) => {
   const { responsive } = useAppTheme();
 
@@ -68,13 +66,6 @@ export const QuickNavigationCard: React.FC<QuickNavigationCardProps> = ({
           variant="outline"
           style={styles.flexButton}
           onPress={onNavigateToReminders}
-        />
-        <AppButton
-          title="Check-in nhanh +5p & +150ml"
-          iconText="✨"
-          variant="outline"
-          style={styles.flexButton}
-          onPress={() => onQuickAddLocalDemo(5, 150)}
         />
       </View>
     </AppCard>
