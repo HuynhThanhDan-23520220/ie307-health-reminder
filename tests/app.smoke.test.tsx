@@ -107,6 +107,24 @@ async function renderDashboard() {
   );
 }
 
+test('đổi tab cập nhật tiêu đề và chỉ đánh dấu một mục đang chọn', async () => {
+  mockDashboard([]);
+  await renderDashboard();
+  for (const [label, title] of [
+    ['Trang chủ', 'LittleSteps'],
+    ['Nhật ký', 'Nhật ký vận động'],
+    ['Lịch nhắc', 'Lịch nhắc'],
+    ['Tài khoản', 'Tài khoản'],
+    ['Trang chủ', 'LittleSteps'],
+  ]) {
+    const name = new RegExp('^' + label + ', tab');
+    await fireEvent.press(screen.getByRole('button', { name }));
+    expect(await screen.findByRole('header', { name: title })).toBeOnTheScreen();
+    expect(screen.getAllByRole('button', { name: /, tab/, selected: true })).toHaveLength(1);
+    expect(screen.getByRole('button', { name, selected: true })).toBeOnTheScreen();
+  }
+});
+
 test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật ký', async () => {
   const { insert } = mockDashboard([20]);
   await renderDashboard();

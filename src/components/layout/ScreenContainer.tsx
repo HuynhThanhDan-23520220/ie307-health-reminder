@@ -8,6 +8,8 @@ import {
   ViewStyle,
   StyleProp,
 } from 'react-native';
+import { HeaderHeightContext } from '@react-navigation/elements';
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS, SPACING, useAppTheme } from '../../theme';
 
@@ -30,6 +32,10 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
 }) => {
   const { responsive } = useAppTheme();
 
+  // Khi đăng nhập hoặc đặt lại mật khẩu, màn hình tự chừa chỗ cho cả hai mép.
+  const headerHeight = React.useContext(HeaderHeightContext) ?? 0;
+  const tabHeight = React.useContext(BottomTabBarHeightContext) ?? 0;
+
   const innerContent = (
     <View
       style={[
@@ -46,9 +52,15 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   );
 
   return (
-    <SafeAreaView style={[styles.safeArea, style]} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={[styles.safeArea, style]} edges={{
+      top: headerHeight ? 'off' : 'additive',
+      bottom: tabHeight ? 'off' : 'additive',
+      left: 'additive',
+      right: 'additive',
+    }}>
       <KeyboardAvoidingView
         style={styles.flexOne}
+        keyboardVerticalOffset={headerHeight}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         {scrollable ? (
