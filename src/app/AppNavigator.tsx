@@ -18,34 +18,34 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 export const AppNavigator: React.FC = () => {
   const { getFontSize } = useAppTheme();
   const { bottom } = useSafeAreaInsets();
-  const editingActivity = useRef(false);
-  const discardActivityEdit = useRef<() => void>(() => {});
+  const hasUnsavedActivity = useRef(false);
+  const discardUnsavedActivity = useRef<() => void>(() => {});
   useNotificationEvents(); // [TV4] nghe sự kiện thông báo & mở đúng màn hình
 
   return (
     <NavigationContainer linking={appLinkingConfig}>
       <ActivityEditingContext.Provider value={(editing, discard) => {
-        editingActivity.current = editing;
-        if (discard) discardActivityEdit.current = discard;
+        hasUnsavedActivity.current = editing;
+        if (discard) discardUnsavedActivity.current = discard;
       }}>
       <Tab.Navigator
         initialRouteName="HomeTab"
         screenListeners={({ navigation, route }) => ({
           tabPress: event => {
-            if (!editingActivity.current || route.name === 'ActivityLogTab') return;
+            if (!hasUnsavedActivity.current || route.name === 'ActivityLogTab') return;
 
             event.preventDefault();
             Alert.alert(
-              'Bạn đang sửa vận động',
-              'Rời tab này sẽ hủy phần chỉnh sửa hiện tại. Bạn muốn tiếp tục không?',
+              'Bạn có vận động chưa lưu',
+              'Rời tab này sẽ bỏ nội dung chưa lưu. Bạn muốn tiếp tục không?',
               [
-                { text: 'Tiếp tục sửa', style: 'cancel' },
+                { text: 'Tiếp tục ghi', style: 'cancel' },
                 {
-                  text: 'Rời tab',
+                  text: 'Bỏ nội dung',
                   style: 'destructive',
                   onPress: () => {
-                    editingActivity.current = false;
-                    discardActivityEdit.current();
+                    hasUnsavedActivity.current = false;
+                    discardUnsavedActivity.current();
                     navigation.navigate(route.name as never);
                   },
                 },
