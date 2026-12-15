@@ -1,4 +1,5 @@
 import React from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { AppText } from '../components';
@@ -15,6 +16,7 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 
 export const AppNavigator: React.FC = () => {
   const { getFontSize } = useAppTheme();
+  const { bottom } = useSafeAreaInsets();
   useNotificationEvents(); // [TV4] nghe sự kiện thông báo & mở đúng màn hình
 
   return (
@@ -42,8 +44,9 @@ export const AppNavigator: React.FC = () => {
             backgroundColor: COLORS.surface,
             borderTopColor: COLORS.divider,
             borderTopWidth: 1,
-            minHeight: 62,
-            paddingBottom: 6,
+            // Giữ nguyên phần bấm của tab khi Android hiện thanh điều hướng ba nút.
+            height: 62 + bottom,
+            paddingBottom: 6 + bottom,
             paddingTop: 6,
           },
           tabBarLabelStyle: {
