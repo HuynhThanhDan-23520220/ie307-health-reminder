@@ -1,4 +1,7 @@
 import React from 'react';
+import Bell from 'lucide-react-native/icons/bell';
+import Footprints from 'lucide-react-native/icons/footprints';
+import PersonStanding from 'lucide-react-native/icons/person-standing';
 import { StyleSheet, View } from 'react-native';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { useDashboard } from '../useDashboard';
@@ -76,6 +79,7 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
           )}
         </View>
         <AppButton
+          icon={Bell}
           title="Đặt lịch nhắc"
           variant="outline"
           onPress={handleNavigateToReminders}
@@ -96,12 +100,14 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
           ]}
         >
           <AppButton
+            icon={PersonStanding}
             title="Vươn vai 5 phút"
             variant="outline"
             style={styles.quickButton}
             onPress={() => handleNavigateToActivityLog(5, 'stretch')}
           />
           <AppButton
+            icon={Footprints}
             title="Đi bộ 15 phút"
             variant="outline"
             style={styles.quickButton}

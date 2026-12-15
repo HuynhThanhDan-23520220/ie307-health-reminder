@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Platform, StyleSheet, View } from 'react-native';
+import Play from 'lucide-react-native/icons/play';
+import Square from 'lucide-react-native/icons/square';
+import StretchHorizontal from 'lucide-react-native/icons/stretch-horizontal';
+import { AppState, StyleSheet, View } from 'react-native';
 import { AppButton, AppCard, AppText } from '../../../components';
 import { COLORS, RADIUS, SPACING } from '../../../theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { activityRepo } from '../../activity-log/activityRepo';
 import { newRequestId } from '../../../utils/requestId';
-
-const CLOCK_FONT_FAMILY = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
 const formatTime = (seconds: number) =>
   [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
@@ -121,7 +122,7 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
   let title = 'CHƯA BẮT ĐẦU PHIÊN';
   let seconds = 0;
   let hint = 'Bắt đầu khi bạn ngồi vào bàn làm việc.';
-  let actions = <AppButton key="start" title="Bắt đầu phiên" loading={busy} onPress={startWork} />;
+  let actions = <AppButton key="start" icon={Play} title="Bắt đầu phiên" loading={busy} onPress={startWork} />;
 
   if (session?.kind === 'work') {
     title = 'PHIÊN LÀM VIỆC';
@@ -131,11 +132,12 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
       <>
         <AppButton
           key="rest"
+          icon={StretchHorizontal}
           title="Đứng nghỉ 5 phút"
           loading={busy}
           onPress={() => changeSession({ kind: 'rest', end: Date.now() + BREAK_TIME, requestId: newRequestId() })}
         />
-        <AppButton title="Kết thúc phiên" variant="outline" disabled={busy} onPress={() => changeSession(null)} />
+        <AppButton icon={Square} title="Kết thúc phiên" variant="outline" disabled={busy} onPress={() => changeSession(null)} />
       </>
     );
   } else if (session?.kind === 'rest') {
@@ -183,12 +185,12 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
   }
 
   return (
-    <AppCard backgroundColor={COLORS.surface} borderColor={COLORS.divider} style={styles.card}>
+    <AppCard tone={session?.kind === 'rest' ? 'mint' : 'butter'} style={styles.card}>
       <View style={styles.container}>
         <AppText variant="caption" weight="bold" color={COLORS.textMuted} style={styles.statusLabel}>
           {title}
         </AppText>
-        <AppText variant="clock" weight="bold" maxFontSizeMultiplier={1.4} style={styles.clockText}>
+        <AppText variant="clock" weight="bold" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.4} style={styles.clockText}>
           {formatTime(seconds)}
         </AppText>
         <AppText variant="body" color={COLORS.textSecondary}>{hint}</AppText>
@@ -203,7 +205,7 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.xxl,
     marginBottom: 0,
   },
   container: {
@@ -213,7 +215,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   clockText: {
-    fontFamily: CLOCK_FONT_FAMILY,
     fontVariant: ['tabular-nums'],
     letterSpacing: 1,
     marginVertical: SPACING.xs,

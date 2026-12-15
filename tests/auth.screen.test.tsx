@@ -32,13 +32,13 @@ beforeEach(() => {
   jest.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: null }, error: null });
 });
 
-test('App mở form kiểm thử và gửi đăng nhập bằng dữ liệu đã nhập', async () => {
+test('App mở form đăng nhập LittleSteps và gửi đăng nhập bằng dữ liệu đã nhập', async () => {
   const user = { id: 'test-user', aud: 'authenticated', created_at: '', app_metadata: {}, user_metadata: {} };
   jest.mocked(supabase.auth.signInWithPassword).mockResolvedValue({
     data: { user, session: { access_token: 'test-access', refresh_token: 'test-refresh', token_type: 'bearer', expires_in: 3600, user } }, error: null,
   });
   await render(<App />);
-  expect(screen.getByText('thành viên 2 kiểm thử')).toBeOnTheScreen();
+  expect(screen.getByLabelText('LittleSteps')).toBeOnTheScreen();
   await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.com');
   await fireEvent.changeText(screen.getByLabelText('Mật khẩu'), 'password');
   await fireEvent.press(screen.getByRole('button', { name: 'Đăng nhập' }));

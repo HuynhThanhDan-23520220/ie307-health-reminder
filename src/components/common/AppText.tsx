@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, TextProps, StyleSheet } from 'react-native';
-import { COLORS, FontSizeVariant, useAppTheme } from '../../theme';
+import { COLORS, FONTS, FontSizeVariant, useAppTheme } from '../../theme';
 
 export interface AppTextProps extends TextProps {
   variant?: FontSizeVariant;
@@ -22,7 +22,8 @@ export const AppText: React.FC<AppTextProps> = ({
   children,
   ...rest
 }) => {
-  const { getFontSize, getLineHeight } = useAppTheme();
+  const { getFontSize, getLineHeight, fontsLoaded } = useAppTheme();
+  const family = variant === 'clock' ? FONTS.clock : FONTS[weight];
 
   return (
     <Text
@@ -33,7 +34,7 @@ export const AppText: React.FC<AppTextProps> = ({
           fontSize: getFontSize(variant),
           lineHeight: getLineHeight(variant),
           color,
-          fontWeight: weight,
+          ...(fontsLoaded ? { fontFamily: family } : { fontWeight: weight }),
           textAlign: align,
         },
         style,

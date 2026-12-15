@@ -111,7 +111,7 @@ test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật
   const { insert } = mockDashboard([20]);
   await renderDashboard();
 
-  expect(await screen.findByText('BreakFlow')).toBeOnTheScreen();
+  expect(await screen.findByText('LittleSteps')).toBeOnTheScreen();
   expect(await screen.findByText('20 / 30 phút')).toBeOnTheScreen();
 
   await fireEvent.press(screen.getByRole('button', { name: 'Vươn vai 5 phút' }));

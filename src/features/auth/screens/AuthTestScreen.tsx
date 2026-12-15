@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { AppButton, AppCard, AppInput, AppText, ScreenContainer } from '../../../components';
 import { supabase } from '../../../services/supabase';
-import { COLORS, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING } from '../../../theme';
+import { COLORS, SPACING } from '../../../theme';
 import { useAuth } from '../hooks/useAuth';
 import { toAuthOperationError } from '../services/auth.service';
 
@@ -113,10 +113,9 @@ function PasswordRecoveryForm() {
             </AppText>
           ) : (
             <>
-              <TextInput
+              <AppInput
                 accessibilityLabel="Mật khẩu mới"
                 placeholder="Mật khẩu mới"
-                placeholderTextColor={COLORS.textMuted}
                 secureTextEntry
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -124,12 +123,10 @@ function PasswordRecoveryForm() {
                 value={password}
                 onChangeText={setPassword}
                 editable={!busy}
-                style={styles.input}
               />
-              <TextInput
+              <AppInput
                 accessibilityLabel="Nhập lại mật khẩu mới"
                 placeholder="Nhập lại mật khẩu mới"
-                placeholderTextColor={COLORS.textMuted}
                 secureTextEntry
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -137,7 +134,6 @@ function PasswordRecoveryForm() {
                 value={confirmation}
                 onChangeText={setConfirmation}
                 editable={!busy}
-                style={styles.input}
               />
               <AppButton
                 title="Lưu mật khẩu mới"
@@ -219,7 +215,13 @@ function AuthTestForm() {
     <ScreenContainer>
       <AppCard>
         <View style={styles.section}>
-          <AppText variant="caption" color={COLORS.textMuted}>thành viên 2 kiểm thử</AppText>
+          <Image
+            source={require('../../../../assets/brand/wordmark.png')}
+            accessible
+            accessibilityLabel="LittleSteps"
+            resizeMode="contain"
+            style={styles.logo}
+          />
           <AppText variant="title" weight="bold">
             {user ? 'Đã có phiên đăng nhập' : isForgotPassword ? 'Khôi phục mật khẩu' : isRegistering ? 'Đăng ký' : 'Đăng nhập'}
           </AppText>
@@ -239,44 +241,38 @@ function AuthTestForm() {
             </>
           ) : (
             <>
-              <TextInput
+              <AppInput
                 accessibilityLabel="Email"
                 placeholder="Email"
-                placeholderTextColor={COLORS.textMuted}
                 value={email}
                 onChangeText={setEmail}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
                 editable={!busy}
-                style={styles.input}
               />
               {!isForgotPassword && (
-                <TextInput
+                <AppInput
                   accessibilityLabel="Mật khẩu"
                   placeholder="Mật khẩu"
-                  placeholderTextColor={COLORS.textMuted}
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry
                   autoCapitalize="none"
                   autoCorrect={false}
                   editable={!busy}
-                  style={styles.input}
                 />
               )}
               {isRegistering && (
-                <TextInput
+                <AppInput
                   accessibilityLabel="Nhập lại mật khẩu"
                   placeholder="Nhập lại mật khẩu"
-                  placeholderTextColor={COLORS.textMuted}
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
                   secureTextEntry
                   autoCapitalize="none"
                   autoCorrect={false}
                   editable={!busy}
-                  style={styles.input}
                 />
               )}
               <AppButton
@@ -329,17 +325,7 @@ function AuthTestForm() {
 
 const styles = StyleSheet.create({
   section: { gap: SPACING.md },
-  input: {
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.surface,
-    color: COLORS.textPrimary,
-    minHeight: MIN_TOUCH_TARGET_SIZE,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    fontSize: 16,
-  },
+  logo: { width: 192, maxWidth: '100%', aspectRatio: 3, alignSelf: 'center' },
   metaText: {
     color: COLORS.textPrimary,
     fontSize: 14,

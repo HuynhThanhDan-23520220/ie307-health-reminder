@@ -14,6 +14,7 @@ export interface ResponsiveMetrics {
 }
 
 export interface LayoutContextValue {
+  fontsLoaded: boolean;
   responsive: ResponsiveMetrics;
   getFontSize: (variant?: FontSizeVariant) => number;
   getLineHeight: (variant?: FontSizeVariant) => number;
@@ -21,7 +22,9 @@ export interface LayoutContextValue {
 
 const LayoutContext = createContext<LayoutContextValue | undefined>(undefined);
 
-export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const LayoutProvider: React.FC<{ children: React.ReactNode; fontsLoaded?: boolean }> = ({
+  children, fontsLoaded = false,
+}) => {
   const { width, height, fontScale } = useWindowDimensions();
 
   const value = useMemo<LayoutContextValue>(() => {
@@ -40,23 +43,24 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     const getLineHeight = (variant: FontSizeVariant = 'body'): number => {
-      return Math.round(getFontSize(variant) * 1.35);
+      return Math.ceil(getFontSize(variant) * (variant === 'clock' ? 1.2 : 1.45));
     };
 
     return {
+      fontsLoaded,
       responsive: {
         width,
         height,
         isSmallScreen,
         isTabletOrLarge,
-        horizontalPadding: isSmallScreen ? SPACING.md : SPACING.lg,
+        horizontalPadding: isSmallScreen ? SPACING.md : SPACING.xl,
         contentMaxWidth: isTabletOrLarge ? 680 : width,
         useTwoColumnRow,
       },
       getFontSize,
       getLineHeight,
     };
-  }, [width, height, fontScale]);
+  }, [width, height, fontScale, fontsLoaded]);
 
   return <LayoutContext.Provider value={value}>{children}</LayoutContext.Provider>;
 };

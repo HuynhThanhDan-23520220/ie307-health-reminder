@@ -6,7 +6,8 @@ import {
   ViewStyle,
   StyleProp,
 } from 'react-native';
-import { COLORS, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING } from '../../theme';
+import type { LucideIcon } from 'lucide-react-native';
+import { COLORS, RADIUS, SHADOWS, SPACING } from '../../theme';
 import { AppText } from './AppText';
 
 export interface AppButtonProps {
@@ -15,6 +16,7 @@ export interface AppButtonProps {
   variant?: 'primary' | 'accent' | 'outline' | 'danger' | 'success';
   loading?: boolean;
   disabled?: boolean;
+  icon?: LucideIcon;
   iconText?: string;
   debounceMs?: number;
   style?: StyleProp<ViewStyle>;
@@ -30,6 +32,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
   variant = 'primary',
   loading = false,
   disabled = false,
+  icon: Icon,
   iconText,
   debounceMs = 600,
   style,
@@ -56,6 +59,11 @@ export const AppButton: React.FC<AppButtonProps> = ({
           text: COLORS.textOnPrimary,
         };
       case 'accent':
+        return {
+          bg: COLORS.primarySoft,
+          border: COLORS.primarySoft,
+          text: COLORS.primaryDark,
+        };
       case 'primary':
         return {
           bg: COLORS.primary,
@@ -85,6 +93,8 @@ export const AppButton: React.FC<AppButtonProps> = ({
 
   const palette = getPalette();
 
+  const foreground = disabled && !loading ? COLORS.textMuted : palette.text;
+
   return (
     <Pressable
       onPress={handleSafePress}
@@ -94,17 +104,20 @@ export const AppButton: React.FC<AppButtonProps> = ({
       style={({ pressed }) => [
         styles.button,
         {
-          backgroundColor: palette.bg,
-          borderColor: palette.border,
-          opacity: isDisabled ? 0.55 : pressed ? 0.85 : 1,
+          backgroundColor: disabled && !loading ? COLORS.surfaceMuted : palette.bg,
+          boxShadow: !pressed && !isDisabled && variant === 'primary' ? SHADOWS.action : 'none',
+          borderColor: disabled && !loading ? COLORS.divider : palette.border,
+          opacity: pressed ? 0.85 : 1,
         },
         style,
       ]}
     >
       {loading ? (
-        <ActivityIndicator size="small" color={palette.text} style={styles.spinner} />
+        <ActivityIndicator size="small" color={foreground} style={styles.spinner} />
+      ) : Icon ? (
+        <Icon size={20} strokeWidth={2} color={foreground} style={styles.iconSpacing} accessible={false} />
       ) : iconText ? (
-        <AppText variant="body" color={palette.text} style={styles.iconSpacing}>
+        <AppText variant="body" color={foreground} style={styles.iconSpacing}>
           {iconText}
         </AppText>
       ) : null}
@@ -112,10 +125,10 @@ export const AppButton: React.FC<AppButtonProps> = ({
       <AppText
         variant="body"
         weight="bold"
-        color={palette.text}
+        color={foreground}
         align="center"
         textBreakStrategy="simple"
-        style={[styles.label, !loading && !iconText && styles.labelFullWidth]}
+        style={[styles.label, !loading && !Icon && !iconText && styles.labelFullWidth]}
       >
         {title}
       </AppText>
@@ -125,11 +138,11 @@ export const AppButton: React.FC<AppButtonProps> = ({
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: MIN_TOUCH_TARGET_SIZE,
+    minHeight: 52,
     flexDirection: 'row',
     paddingVertical: SPACING.sm + 2,
     paddingHorizontal: SPACING.lg,
-    borderRadius: RADIUS.sm,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

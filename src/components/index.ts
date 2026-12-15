@@ -4,3 +4,5 @@ export * from './common/AppButton';
 export * from './common/ErrorBoundary';
 export * from './common/MedicalDisclaimerBanner';
 export * from './layout/ScreenContainer';
+
+export * from './common/AppInput';

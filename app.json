@@ -1,6 +1,7 @@
 {
   "expo": {
-    "name": "BreakFlow",
+    "name": "LittleSteps",
+    "icon": "./assets/brand/icon.png",
     "slug": "breakflow-app",
     "version": "1.0.0",
     "scheme": "breakflow",

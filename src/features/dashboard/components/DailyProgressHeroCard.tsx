@@ -12,7 +12,7 @@ export function DailyProgressHeroCard({ summary }: { summary: DashboardSummaryDa
   const percent = Math.min(100, progressPercent);
 
   return (
-    <AppCard>
+    <AppCard tone="mint">
       <View style={styles.topRow}>
         <AppText variant="subtitle" weight="bold">Mục tiêu hôm nay</AppText>
         <AppText variant="subtitle" weight="bold" color={COLORS.primary}>{progressPercent}%</AppText>
