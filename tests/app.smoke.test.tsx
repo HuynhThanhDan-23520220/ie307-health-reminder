@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -47,7 +48,8 @@ jest.mock('../src/services/supabase', () => ({
   },
 }));
 
-beforeEach(() => {
+beforeEach(async () => {
+  await AsyncStorage.clear();
   jest.useFakeTimers();
   jest.clearAllMocks();
   jest.mocked(supabase.auth.getSession).mockResolvedValue({
@@ -120,6 +122,7 @@ test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật
   expect(supabase.from).toHaveBeenCalledWith('activities');
   expect(insert).toHaveBeenCalledWith(expect.objectContaining({
     duration_minutes: 5,
+    note: 'Vươn vai',
     request_id: expect.any(String),
   }));
   expect(await screen.findByText('25 / 30 phút')).toBeOnTheScreen();
@@ -137,7 +140,7 @@ test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật
   expect(await screen.findByText('30 / 30 phút')).toBeOnTheScreen();
 });
 
-test('bộ đếm trong phiên của Trang chủ chỉ cập nhật cục bộ và không ghi Supabase hay đặt thông báo', async () => {
+test('hoàn thành lượt nghỉ sau khi trở lại ứng dụng lưu đúng một lần và tải lại tiến độ', async () => {
   const appStateListeners: ((state: 'active' | 'background') => void)[] = [];
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, handler) => {
     appStateListeners.push(handler as (state: 'active' | 'background') => void);
@@ -166,9 +169,75 @@ test('bộ đếm trong phiên của Trang chủ chỉ cập nhật cục bộ v
   expect(screen.getByText('00:00:00')).toBeOnTheScreen();
 
   await fireEvent.press(screen.getByRole('button', { name: 'Hoàn thành lượt nghỉ' }));
-  expect(await screen.findByText('20 / 30 phút')).toBeOnTheScreen();
-  expect(insert).not.toHaveBeenCalled();
+  expect(await screen.findByText('25 / 30 phút')).toBeOnTheScreen();
+  expect(insert).toHaveBeenCalledTimes(1);
+  expect(insert).toHaveBeenCalledWith(expect.objectContaining({
+    duration_minutes: 5,
+    occurred_at: new Date(t0 + 300000).toISOString(),
+  }));
   expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+});
+
+test('mở lại ứng dụng và thử lại sau mất mạng vẫn dùng cùng mã lượt nghỉ', async () => {
+  const { insert } = mockDashboard([]);
+  await renderDashboard();
+  await fireEvent.press(await screen.findByRole('button', { name: 'Đứng nghỉ 5 phút' }));
+  await screen.unmount();
+  jest.setSystemTime(Date.now() + 310000);
+  await renderDashboard();
+  insert.mockRejectedValueOnce(new Error('offline'));
+  const finish = await screen.findByRole('button', { name: 'Hoàn thành lượt nghỉ' });
+  await fireEvent.press(finish);
+  expect(await screen.findByText(/Chưa thể xác nhận lưu/)).toBeOnTheScreen();
+  expect(screen.getByText('0 / 30 phút')).toBeOnTheScreen();
+  await act(() => jest.advanceTimersByTimeAsync(700));
+  await fireEvent.press(finish);
+  expect(await screen.findByText('5 / 30 phút')).toBeOnTheScreen();
+  expect(insert).toHaveBeenCalledTimes(2);
+  expect(insert.mock.calls[0][0]).toEqual(insert.mock.calls[1][0]);
+  expect(await AsyncStorage.getItem('breakflow:desk-break:tv1')).toBeNull();
+});
+
+test('kết quả hoàn thành từ TV4 làm mới dữ liệu, không ghi thêm hoạt động', async () => {
+  const minutes = [10];
+  const { insert, order } = mockDashboard(minutes);
+  await renderDashboard();
+  expect(await screen.findByText('10 / 30 phút')).toBeOnTheScreen();
+  const listener = jest.mocked(Notifications.addNotificationReceivedListener).mock.calls.at(-1)![0];
+  const emit = (identifier: string, kind: string) => listener({
+    date: Date.now(),
+    request: {
+      identifier,
+      trigger: null,
+      content: {
+        title: null, subtitle: null, body: null, categoryIdentifier: null, sound: null,
+        threadIdentifier: null, data: { kind },
+      },
+    },
+  });
+  await act(async () => emit('snooze:123', 'reminder'));
+  expect(order).toHaveBeenCalledTimes(1);
+  minutes.push(5);
+  await act(async () => emit('result:rem:123:1', 'info'));
+  expect(await screen.findByText('15 / 30 phút')).toBeOnTheScreen();
+  expect(insert).not.toHaveBeenCalled();
+});
+
+test('ghi nhanh đi bộ mở đúng form và hủy vẫn giữ bản nháp Nhật ký', async () => {
+  const { insert } = mockDashboard([]);
+  await renderDashboard();
+  await screen.findByText('0 / 30 phút');
+  const note = 'Ví dụ: đi bộ quanh công viên';
+  await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
+  await fireEvent.changeText(await screen.findByPlaceholderText(note), 'Bản nháp');
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Đi bộ 15 phút' }));
+  expect(await screen.findByPlaceholderText(note)).toHaveDisplayValue('Đi bộ');
+  expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('15');
+  await fireEvent.press(screen.getByRole('button', { name: 'Hủy' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
+  expect(await screen.findByPlaceholderText(note)).toHaveDisplayValue('Bản nháp');
+  expect(insert).not.toHaveBeenCalled();
 });
 
 test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và không đồng bộ lại khi chuyển tab', async () => {
@@ -230,7 +299,7 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
     </SafeAreaProvider>,
   );
 
-  await fireEvent.press(await screen.findByRole('button', { name: /^Lịch nhắc, tab/ }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Đặt lịch nhắc' }));
   expect(await screen.findByText('Tạo lịch nhắc mới')).toBeOnTheScreen();
   expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
 

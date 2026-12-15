@@ -33,14 +33,16 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
   };
 
   const handleNavigateToReminders = () => {
-    navigation.navigate('RemindersTab', {
-      openCreateModal: true,
-    });
+    navigation.navigate('RemindersTab');
   };
 
   return (
     <ScreenContainer>
-      <DeskSessionCard />
+      {userId && (
+        <DeskSessionCard userId={userId} onSaved={() => {
+          if (navigation.isFocused()) retry();
+        }} />
+      )}
 
       <View style={styles.divider} />
 

@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { resultNotificationId } from '../reminders/constants';
 import { useFocusEffect } from '@react-navigation/native';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
@@ -58,6 +60,13 @@ export function useDashboard(userId: string | undefined) {
 
   useFocusEffect(useCallback(() => {
     retry();
+    // TV4 posts the result after the database write completes.
+    const results = Platform.OS === 'web' ? undefined :
+      Notifications.addNotificationReceivedListener(({ request }) => {
+        if (request.identifier.startsWith(resultNotificationId('')) && request.content.data?.kind === 'info') {
+          retry();
+        }
+      });
     const subscription = AppState.addEventListener('change', next => {
       if (next === 'active') retry();
     });
@@ -65,6 +74,7 @@ export function useDashboard(userId: string | undefined) {
       request.current++;
       clearTimeout(midnight.current);
       subscription.remove();
+      results?.remove();
     };
   }, [retry]));
 
