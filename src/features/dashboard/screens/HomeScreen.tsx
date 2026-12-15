@@ -7,6 +7,7 @@ import { useAuth } from '../../auth/hooks/useAuth';
 import { useDashboard } from '../useDashboard';
 import {
   AppButton,
+  AppCard,
   AppText,
   MedicalDisclaimerBanner,
   ScreenContainer,
@@ -42,124 +43,91 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
     navigation.navigate('RemindersTab');
   };
 
+  const name = state.status === 'ready' ? state.summary.userName : null;
+  const twoColumns = responsive.useTwoColumnRow;
+
   return (
-    <ScreenContainer>
-      {userId && (
-        <DeskSessionCard userId={userId} onSaved={() => {
-          if (navigation.isFocused()) retry();
-        }} />
-      )}
-
-      <View style={styles.divider} />
-
-      <View style={styles.summaryRow}>
-        <View style={styles.summaryInfo}>
-          <AppText variant="caption" weight="bold" color={COLORS.textMuted}>
-            VẬN ĐỘNG HÔM NAY
+    <ScreenContainer contentContainerStyle={styles.page}>
+      <View style={styles.greeting}>
+        <View style={styles.greetingText}>
+          <AppText variant="heading" weight="bold" accessibilityRole="header">
+            {name ? `Chào ${name}!` : 'Chào bạn!'}
           </AppText>
-          {state.status === 'loading' && <AppText>Đang tải tiến độ…</AppText>}
-          {state.status === 'error' && (
-            <>
-              <AppText>Không tải được tiến độ hôm nay.</AppText>
-              <AppButton title="Thử lại" variant="outline" onPress={retry} />
-            </>
-          )}
-          {state.status === 'ready' && (
-            <>
-              {state.summary.userName && <AppText>{state.summary.userName}</AppText>}
-              <AppText variant="subtitle" weight="bold" color={COLORS.textPrimary}>
-                {state.summary.todayMinutes}
-                {state.summary.dailyGoalMinutes !== null && ` / ${state.summary.dailyGoalMinutes}`} phút
-              </AppText>
-              <AppText variant="caption" color={COLORS.textSecondary}>
-                {state.summary.completedSessionsToday} lượt
-              </AppText>
-              {state.summary.dailyGoalMinutes === null && <AppText>Chưa đặt mục tiêu</AppText>}
-            </>
-          )}
+          <AppText variant="bodySmall" color={COLORS.textSecondary}>
+            Mỗi bước nhỏ đều đáng kể.
+          </AppText>
         </View>
         <AppButton
           icon={Bell}
           title="Đặt lịch nhắc"
           variant="outline"
           onPress={handleNavigateToReminders}
-          style={styles.summaryButton}
+          style={styles.reminder}
         />
       </View>
 
-      <View style={styles.divider} />
+      {userId && (
+        <DeskSessionCard userId={userId} onSaved={() => {
+          if (navigation.isFocused()) retry();
+        }} />
+      )}
+
+      {state.status === 'loading' && (
+        <AppCard tone="mint" style={styles.feedback}>
+          <AppText accessibilityLiveRegion="polite">Đang tải tiến độ…</AppText>
+        </AppCard>
+      )}
+      {state.status === 'error' && (
+        <AppCard tone="peach" style={styles.feedback}>
+          <AppText accessibilityRole="alert">Không tải được tiến độ hôm nay.</AppText>
+          <AppButton title="Thử lại" variant="outline" onPress={retry} />
+        </AppCard>
+      )}
+      {state.status === 'ready' && <DailyProgressHeroCard summary={state.summary} />}
 
       <View style={styles.quickSection}>
-        <AppText variant="caption" weight="bold" color={COLORS.textMuted}>
-          GHI NHANH VÀO NHẬT KÝ
+        <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>
+          Ghi nhanh vào Nhật ký
         </AppText>
-        <View
-          style={[
-            styles.quickGrid,
-            { flexDirection: responsive.useTwoColumnRow ? 'row' : 'column' },
-          ]}
-        >
+        <View style={[styles.quickGrid, twoColumns && styles.row]}>
           <AppButton
             icon={PersonStanding}
             title="Vươn vai 5 phút"
             variant="outline"
-            style={styles.quickButton}
+            style={[styles.quickButton, styles.stretch, twoColumns && styles.column]}
             onPress={() => handleNavigateToActivityLog(5, 'stretch')}
           />
           <AppButton
             icon={Footprints}
             title="Đi bộ 15 phút"
             variant="outline"
-            style={styles.quickButton}
+            style={[styles.quickButton, styles.walk, twoColumns && styles.column]}
             onPress={() => handleNavigateToActivityLog(15, 'walk')}
           />
         </View>
       </View>
 
-      {state.status === 'ready' && (
-        <View style={styles.analytics}>
-          <DailyProgressHeroCard summary={state.summary} />
-          <WeeklyTrendChartCard summary={state.summary} />
-        </View>
-      )}
+      {state.status === 'ready' && <WeeklyTrendChartCard summary={state.summary} />}
       <MedicalDisclaimerBanner />
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  analytics: {
-    gap: SPACING.md,
-    marginBottom: SPACING.lg,
+  page: { gap: SPACING.md },
+  greeting: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: SPACING.sm },
+  greetingText: { flexGrow: 1, flexBasis: 150 },
+  reminder: {
+    paddingHorizontal: SPACING.md,
+    minHeight: 48,
+    borderColor: COLORS.divider,
   },
-  divider: {
-    height: 1,
-    backgroundColor: COLORS.divider,
-    marginVertical: SPACING.lg,
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: SPACING.md,
-  },
-  summaryInfo: {
-    flex: 1,
-    minWidth: 160,
-    gap: 2,
-  },
-  summaryButton: {
-    minWidth: 128,
-  },
-  quickSection: {
-    gap: SPACING.sm,
-    marginBottom: SPACING.lg,
-  },
-  quickGrid: {
-    gap: SPACING.sm,
-  },
-  quickButton: {
-    flex: 1,
-  },
+  feedback: { marginBottom: 0, gap: SPACING.sm },
+  quickSection: { gap: SPACING.sm },
+  quickGrid: { gap: SPACING.md },
+  row: { flexDirection: 'row' },
+  column: { flex: 1 },
+  quickButton: { paddingHorizontal: SPACING.sm, borderWidth: 0, minHeight: 58 },
+  stretch: { backgroundColor: COLORS.primaryLight },
+  walk: { backgroundColor: COLORS.hydrationLight },
 });

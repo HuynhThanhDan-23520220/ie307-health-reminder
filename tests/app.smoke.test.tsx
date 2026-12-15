@@ -63,7 +63,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-function mockDashboard(minutes: number[], target: number | null = 30) {
+function mockDashboard(minutes: number[], target: number | null = 30, name: string | null = 'Danh') {
   jest.mocked(supabase.auth.getSession).mockResolvedValue({
     data: { session: {
       access_token: 'access', refresh_token: 'refresh', token_type: 'bearer', expires_in: 3600,
@@ -84,7 +84,7 @@ function mockDashboard(minutes: number[], target: number | null = 30) {
     error: null,
   }));
   jest.mocked(supabase.from).mockImplementation((table: string) => {
-    const profile = { display_name: 'Danh', time_zone: 'Asia/Ho_Chi_Minh' };
+    const profile = { display_name: name, time_zone: 'Asia/Ho_Chi_Minh' };
     const goal = target === null ? null : { daily_target_minutes: target };
     return {
       insert,
@@ -418,7 +418,7 @@ test('tài khoản chưa có hoạt động và mục tiêu hiển thị dữ li
   mockDashboard([], null);
   await renderDashboard();
   expect(await screen.findByText('Chưa đặt mục tiêu')).toBeOnTheScreen();
-  expect(screen.getByText('Danh')).toBeOnTheScreen();
+  expect(screen.getByText('Chào Danh!')).toBeOnTheScreen();
   expect(screen.getByText('0 phút')).toBeOnTheScreen();
   expect(screen.getByText('0 lượt')).toBeOnTheScreen();
   expect(screen.queryByRole('progressbar')).toBeNull();
@@ -426,12 +426,23 @@ test('tài khoản chưa có hoạt động và mục tiêu hiển thị dữ li
   expect(screen.queryByText(/Check-in nhanh|1200 ml|demo/i)).toBeNull();
 });
 
+test('chưa có tên thì chào chung và hiển thị đúng số phút còn thiếu để bắt đầu chuỗi', async () => {
+  mockDashboard([12], 30, null);
+  await renderDashboard();
+  expect(await screen.findByText('12 / 30 phút')).toBeOnTheScreen();
+  expect(screen.getByText('Chào bạn!')).toBeOnTheScreen();
+  expect(screen.getByRole('progressbar').props.accessibilityValue.now).toBe(40);
+  expect(screen.getByText('Còn 12 phút để bắt đầu chuỗi.')).toBeOnTheScreen();
+});
+
 test('vượt mục tiêu vẫn hiện phần trăm thực tế, thanh tiến độ dừng ở 100%', async () => {
   mockDashboard([15, 30]);
   await renderDashboard();
   expect(await screen.findByText('150%')).toBeOnTheScreen();
   expect(screen.getByRole('progressbar').props.accessibilityValue.now).toBe(100);
-  expect(screen.getByText('Chuỗi hiện tại 1 ngày · Kỷ lục 1 ngày')).toBeOnTheScreen();
+  expect(screen.getByText('1 ngày')).toBeOnTheScreen();
+  expect(screen.getByText('Kỷ lục 1 ngày')).toBeOnTheScreen();
+  expect(screen.getByText('Hôm nay đã đạt mốc giữ chuỗi.')).toBeOnTheScreen();
 });
 
 test('tải tiếp khi máy chủ trả về ít bản ghi hơn số lượt thực tế', async () => {
