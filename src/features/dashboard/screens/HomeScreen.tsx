@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { useDashboard } from '../useDashboard';
@@ -22,6 +22,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
 };
 
 function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> & { userId?: string }) {
+  const quickEntrySequence = useRef(0);
   const { responsive } = useAppTheme();
   const { state, retry } = useDashboard(userId);
 
@@ -29,9 +30,11 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
     prefillMinutes: number,
     activityType: ActivityQuickType,
   ) => {
+    quickEntrySequence.current += 1;
     navigation.navigate('ActivityLogTab', {
       prefillMinutes,
       activityType,
+      quickEntryId: `${Date.now()}-${quickEntrySequence.current}`,
     });
   };
 

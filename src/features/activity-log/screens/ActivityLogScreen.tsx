@@ -25,7 +25,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
 
   useEffect(() => {
     if (prefillMinutes !== undefined) setTab("add");
-  }, [prefillMinutes, route.params?.activityType]);
+  }, [prefillMinutes, route.params?.activityType, route.params?.quickEntryId]);
 
   return (
     <ScreenContainer scrollable={false}>
@@ -70,9 +70,10 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
           {tab === "add" ? (
             <AddActivityScreen
               prefillMinutes={prefillMinutes}
+              prefillKey={route.params?.quickEntryId}
               prefillNote={route.params?.activityType === "stretch" ? "Vươn vai" : route.params?.activityType === "walk" ? "Đi bộ" : undefined}
               onDone={() => {
-                navigation.setParams({ prefillMinutes: undefined, activityType: undefined });
+                navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined });
                 setTab("list");
               }}
             />

@@ -6,15 +6,16 @@ import ActivityForm from "../components/ActivityForm";
 type Props = {
   prefillMinutes?: number;
   prefillNote?: string;
+  prefillKey?: string;
   onDone?: (savedMinutes: number) => void;
 };
 
-export default function AddActivityScreen({ prefillMinutes, prefillNote, onDone }: Props) {
+export default function AddActivityScreen({ prefillMinutes, prefillNote, prefillKey, onDone }: Props) {
   const requestId = useRef(newRequestId());
 
   return (
     <ActivityForm
-      key={`${prefillMinutes ?? "default"}-${prefillNote ?? ""}`}
+      key={`${prefillMinutes ?? "default"}-${prefillNote ?? ""}-${prefillKey ?? ""}`}
       initial={{
         ...(prefillMinutes !== undefined ? { durationMinutes: prefillMinutes } : {}),
         ...(prefillNote !== undefined ? { note: prefillNote } : {}),

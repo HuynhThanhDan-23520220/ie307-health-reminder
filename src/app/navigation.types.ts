@@ -24,6 +24,7 @@ export type MainTabParamList = {
     | {
         prefillMinutes?: number;
         activityType?: ActivityQuickType;
+        quickEntryId?: string;
         fromNotificationId?: string;
       }
     | undefined;
