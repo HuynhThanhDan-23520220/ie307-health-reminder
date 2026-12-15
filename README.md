@@ -1,6 +1,6 @@
-# BreakFlow – Ứng dụng Theo dõi Sức khỏe và Nhắc nhở Hằng ngày (IE307.R11)
+# LittleSteps – Ứng dụng Theo dõi Sức khỏe và Nhắc nhở Hằng ngày (IE307.R11)
 
-> **Tên dự án:** **BreakFlow** (*Break* - Giải lao vận động giữa giờ & *Flow* - Duy trì nhịp độ tập trung, năng lượng)  
+> **Tên dự án:** **LittleSteps**
 > **Môn học:** IE307.R11 - Công nghệ lập trình đa nền tảng cho thiết bị di động (React Native)  
 > **Chủ đề Seminar (Tuần Lab 6):** Chủ đề 14 - Tích hợp các bề mặt giao diện ngoài ứng dụng chính (*Notification Actions, iOS/Android Widgets, Live Activities, Dynamic Island, Chia sẻ dữ liệu giữa Extension và React Native App*)  
 > **Đối tượng người dùng trọng tâm:** Học sinh, Sinh viên & Nhân viên văn phòng ngồi học/làm việc nhiều giờ liên tục
@@ -12,7 +12,7 @@
 Bộ khung dự án phân chia sẵn **cấu trúc thư mục tổng thể** theo phạm vi công việc của từng thành viên:
 
 ```text
-BreakFlow/
+LittleSteps/
 ├── README.md                        # Tổng quan luồng dự kiến, phân chia thư mục & hướng dẫn cài đặt
 ├── requirements.txt                 # Danh sách thư viện cần thiết & lệnh cài nhanh cho các thành viên
 ├── package.json                     # Khai báo dependencies chuẩn để chạy `npm install`

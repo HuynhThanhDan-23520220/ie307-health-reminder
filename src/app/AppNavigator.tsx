@@ -57,7 +57,7 @@ export const AppNavigator: React.FC = () => {
           component={HomeScreen}
           options={{
             title: 'Trang chủ',
-            headerTitle: 'BreakFlow',
+            headerTitle: 'LittleSteps',
           }}
         />
         <Tab.Screen

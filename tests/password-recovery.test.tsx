@@ -6,7 +6,7 @@ import * as authService from '../src/features/auth/services/auth.service';
 import { isPasswordRecoveryUrl } from '../src/features/auth/services/password-recovery';
 
 jest.mock('expo-linking', () => ({
-  createURL: jest.fn(() => 'breakflow://auth/reset-password'),
+  createURL: jest.fn(() => 'littlesteps://auth/reset-password'),
   getInitialURL: jest.fn(async () => null),
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
@@ -61,14 +61,14 @@ test('form quên mật khẩu kiểm tra email và chỉ gửi email với redir
   await fireEvent.changeText(screen.getByLabelText('Email'), ' test@example.com ');
   await fireEvent.press(screen.getByRole('button', { name: 'Gửi email đặt lại mật khẩu' }));
   expect(supabase.auth.resetPasswordForEmail).toHaveBeenCalledWith('test@example.com', {
-    redirectTo: 'breakflow://auth/reset-password',
+    redirectTo: 'littlesteps://auth/reset-password',
   });
   expect(screen.getByText(/Nếu email này có tài khoản/)).toBeOnTheScreen();
   expect(supabase.auth.updateUser).not.toHaveBeenCalled();
 });
 
 test('cold start với link PKCE mở form, chặn mật khẩu không khớp, đổi mật khẩu rồi đăng xuất', async () => {
-  jest.mocked(Linking.getInitialURL).mockResolvedValue('breakflow://auth/reset-password?code=one-time-code');
+  jest.mocked(Linking.getInitialURL).mockResolvedValue('littlesteps://auth/reset-password?code=one-time-code');
   await render(<App />);
   expect(await screen.findByLabelText('Mật khẩu mới')).toBeOnTheScreen();
   expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledWith('one-time-code', undefined);
@@ -88,7 +88,7 @@ test('cold start với link PKCE mở form, chặn mật khẩu không khớp, �
 test('warm link trùng chỉ đổi code một lần và cleanup listener khi unmount', async () => {
   const view = await render(<App />);
   const callback = jest.mocked(Linking.addEventListener).mock.calls[0][1];
-  const event = { url: 'breakflow://auth/reset-password?code=warm-code' };
+  const event = { url: 'littlesteps://auth/reset-password?code=warm-code' };
   await act(async () => { callback(event); callback(event); });
   expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
   const subscription = jest.mocked(Linking.addEventListener).mock.results[0].value;
@@ -99,13 +99,13 @@ test('warm link trùng chỉ đổi code một lần và cleanup listener khi un
 test('callback truyền flow ID cho SDK nếu link có nhiều luồng PKCE', async () => {
   await render(<App />);
   await act(async () => {
-    await authService.acceptPasswordRecoveryLink('breakflow://auth/reset-password?code=code-with-flow&sb_flow_id=flow-1');
+    await authService.acceptPasswordRecoveryLink('littlesteps://auth/reset-password?code=code-with-flow&sb_flow_id=flow-1');
   });
   expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledWith('code-with-flow', { flowId: 'flow-1' });
 });
 
 test('lỗi đổi mật khẩu giữ form để thử lại và không báo thành công', async () => {
-  jest.mocked(Linking.getInitialURL).mockResolvedValue('breakflow://auth/reset-password?code=valid-code');
+  jest.mocked(Linking.getInitialURL).mockResolvedValue('littlesteps://auth/reset-password?code=valid-code');
   jest.mocked(supabase.auth.updateUser).mockRejectedValue(new TypeError('Network request failed'));
   await render(<App />);
   await screen.findByLabelText('Mật khẩu mới');
@@ -119,11 +119,11 @@ test('lỗi đổi mật khẩu giữ form để thử lại và không báo th�
 
 test('không tin host/path lạ, token trong fragment hoặc link báo lỗi', async () => {
   expect(isPasswordRecoveryUrl('https://evil.example/auth/reset-password?code=x')).toBe(false);
-  expect(isPasswordRecoveryUrl('breakflow://auth/other?code=x')).toBe(false);
+  expect(isPasswordRecoveryUrl('littlesteps://auth/other?code=x')).toBe(false);
   for (const url of [
-    'breakflow://auth/reset-password#access_token=fake&refresh_token=fake',
-    'breakflow://auth/reset-password?error=access_denied&error_description=sensitive',
-    'breakflow://auth/reset-password?code=a&code=b',
+    'littlesteps://auth/reset-password#access_token=fake&refresh_token=fake',
+    'littlesteps://auth/reset-password?error=access_denied&error_description=sensitive',
+    'littlesteps://auth/reset-password?code=a&code=b',
   ]) {
     await expect(authService.acceptPasswordRecoveryLink(url)).rejects.toMatchObject({ code: 'invalid_recovery_link' });
   }
@@ -131,7 +131,7 @@ test('không tin host/path lạ, token trong fragment hoặc link báo lỗi', a
 });
 
 test('link hết hạn không mở form đổi mật khẩu và không hiển thị lỗi thô chứa credential', async () => {
-  jest.mocked(Linking.getInitialURL).mockResolvedValue('breakflow://auth/reset-password?error=access_denied&error_description=secret');
+  jest.mocked(Linking.getInitialURL).mockResolvedValue('littlesteps://auth/reset-password?error=access_denied&error_description=secret');
   await render(<App />);
   expect(await screen.findByText(/Liên kết không hợp lệ hoặc đã hết hạn/)).toBeOnTheScreen();
   expect(screen.queryByLabelText('Mật khẩu mới')).toBeNull();

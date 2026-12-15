@@ -20,7 +20,7 @@ enableScreens(false);
 
 jest.mock('expo-linking', () => ({
   ...jest.requireActual('expo-linking'),
-  createURL: jest.fn((path = '') => `breakflow://${String(path).replace(/^\//, '')}`),
+  createURL: jest.fn((path = '') => `littlesteps://${String(path).replace(/^\//, '')}`),
   getInitialURL: jest.fn(async () => null),
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
 }));

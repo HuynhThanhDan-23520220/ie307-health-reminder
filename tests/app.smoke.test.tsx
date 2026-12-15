@@ -15,7 +15,7 @@ enableScreens(false);
 // Jest has no native Expo manifest; keep navigation real and stub only its URL origin.
 jest.mock('expo-linking', () => ({
   ...jest.requireActual('expo-linking'),
-  createURL: (path: string) => `breakflow://${path.replace(/^\//, '')}`,
+  createURL: (path: string) => `littlesteps://${path.replace(/^\//, '')}`,
   getInitialURL: jest.fn(async () => null),
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
@@ -111,7 +111,7 @@ test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật
   const { insert } = mockDashboard([20]);
   await renderDashboard();
 
-  expect(await screen.findByText('BreakFlow')).toBeOnTheScreen();
+  expect(await screen.findByText('LittleSteps')).toBeOnTheScreen();
   expect(await screen.findByText('20 / 30 phút')).toBeOnTheScreen();
 
   await fireEvent.press(screen.getByRole('button', { name: 'Vươn vai 5 phút' }));

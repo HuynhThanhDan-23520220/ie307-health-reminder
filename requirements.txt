@@ -1,4 +1,4 @@
-# BreakFlow — Expo SDK 58
+# LittleSteps — Expo SDK 58
 # Nguồn chuẩn: package.json + package-lock.json.
 # Cài toàn bộ (gồm devDependencies): npm ci
 # File này chỉ để tham khảo; không chạy npm install từ từng dòng.
