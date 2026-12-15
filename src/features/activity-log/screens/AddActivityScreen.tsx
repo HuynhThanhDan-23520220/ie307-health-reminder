@@ -5,16 +5,20 @@ import ActivityForm from "../components/ActivityForm";
 
 type Props = {
   prefillMinutes?: number;
+  prefillNote?: string;
   onDone?: (savedMinutes: number) => void;
 };
 
-export default function AddActivityScreen({ prefillMinutes, onDone }: Props) {
+export default function AddActivityScreen({ prefillMinutes, prefillNote, onDone }: Props) {
   const requestId = useRef(newRequestId());
 
   return (
     <ActivityForm
-      key={prefillMinutes ?? "default"}
-      initial={prefillMinutes ? { durationMinutes: prefillMinutes } : undefined}
+      key={`${prefillMinutes ?? "default"}-${prefillNote ?? ""}`}
+      initial={{
+        ...(prefillMinutes !== undefined ? { durationMinutes: prefillMinutes } : {}),
+        ...(prefillNote !== undefined ? { note: prefillNote } : {}),
+      }}
       submitLabel="Lưu vận động"
       onSubmit={async (values) => {
         await activityRepo.create(values, requestId.current);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { AppText, AppButton, ScreenContainer } from "../../../components";
 import { SPACING } from "../../../theme";
@@ -10,10 +10,22 @@ import { Activity } from "../activityRepo";
 
 export type ActivityLogScreenProps = MainTabScreenProps<"ActivityLogTab">;
 
-export default function ActivityLogScreen({ navigation, route }: ActivityLogScreenProps) {
+type Props = ActivityLogScreenProps & {
+  editingActivity?: Activity | null;
+  onEditingActivityChange?: (activity: Activity | null) => void;
+};
+
+export default function ActivityLogScreen({ navigation, route, editingActivity, onEditingActivityChange }: Props) {
   const [tab, setTab] = useState<"add" | "list">("add");
-  const [editing, setEditing] = useState<Activity | null>(null);
+  const [internalEditing, setInternalEditing] = useState<Activity | null>(null);
+  const controlled = editingActivity !== undefined;
+  const editing = controlled ? editingActivity : internalEditing;
+  const setEditing = onEditingActivityChange ?? setInternalEditing;
   const prefillMinutes = route.params?.prefillMinutes;
+
+  useEffect(() => {
+    if (prefillMinutes !== undefined) setTab("add");
+  }, [prefillMinutes, route.params?.activityType]);
 
   return (
     <ScreenContainer scrollable={false}>
@@ -33,7 +45,9 @@ export default function ActivityLogScreen({ navigation, route }: ActivityLogScre
               setEditing(null);
               setTab("list");
             }}
-            onCancel={() => setEditing(null)}
+            onCancel={() => {
+              setEditing(null);
+            }}
           />
         </View>
       ) : (
@@ -56,9 +70,10 @@ export default function ActivityLogScreen({ navigation, route }: ActivityLogScre
           {tab === "add" ? (
             <AddActivityScreen
               prefillMinutes={prefillMinutes}
-              onDone={(savedMinutes) => {
-                navigation.setParams({ prefillMinutes: undefined });
-                navigation.navigate("HomeTab", { lastLoggedMinutes: savedMinutes });
+              prefillNote={route.params?.activityType === "stretch" ? "Vươn vai" : route.params?.activityType === "walk" ? "Đi bộ" : undefined}
+              onDone={() => {
+                navigation.setParams({ prefillMinutes: undefined, activityType: undefined });
+                setTab("list");
               }}
             />
           ) : (
