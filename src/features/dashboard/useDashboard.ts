@@ -4,14 +4,9 @@ import * as Notifications from 'expo-notifications';
 import { resultNotificationId } from '../reminders/constants';
 import { useFocusEffect } from '@react-navigation/native';
 import dayjs from 'dayjs';
-import utc from 'dayjs/plugin/utc';
-import timezone from 'dayjs/plugin/timezone';
 import { supabase } from '../../services/supabase';
-import { activityRepo } from '../activity-log/activityRepo';
+import { ActivityRow, summarizeActivities } from './dashboard.metrics';
 import type { DashboardSummaryData } from './types/dashboard.types';
-
-dayjs.extend(utc);
-dayjs.extend(timezone);
 
 async function loadDashboard(userId: string) {
   const [profile, goal] = await Promise.all([
@@ -23,14 +18,27 @@ async function loadDashboard(userId: string) {
 
   const zone = profile.data?.time_zone || dayjs.tz.guess();
   const today = dayjs().tz(zone);
-  const start = today.startOf('day').toDate();
   const end = today.add(1, 'day').startOf('day').toDate();
-  const activities = await activityRepo.list(start, end);
+  const dailyGoalMinutes = goal.data?.daily_target_minutes ?? null;
+  // Chuỗi dài nhất có thể nằm ngoài hai tuần đang hiển thị. Chỉ đọc thời điểm và số phút.
+  const activities: ActivityRow[] = [];
+  const pageSize = 500;
+  for (;;) {
+    const { data, error, count } = await supabase.from('activities')
+      .select('occurred_at,duration_minutes', { count: 'exact' })
+      .lt('occurred_at', end.toISOString())
+      .order('occurred_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(activities.length, activities.length + pageSize - 1);
+    if (error) throw error;
+    if (!data?.length) break;
+    activities.push(...data);
+    if (count !== null ? activities.length >= count : data.length < pageSize) break;
+  }
   const summary: DashboardSummaryData = {
     userName: profile.data?.display_name?.trim() || null,
-    dailyGoalMinutes: goal.data?.daily_target_minutes ?? null,
-    todayMinutes: activities.reduce((total, activity) => total + activity.durationMinutes, 0),
-    completedSessionsToday: activities.length,
+    dailyGoalMinutes,
+    ...summarizeActivities(activities, today, zone, dailyGoalMinutes),
   };
   return { summary, end };
 }
@@ -60,7 +68,7 @@ export function useDashboard(userId: string | undefined) {
 
   useFocusEffect(useCallback(() => {
     retry();
-    // TV4 posts the result after the database write completes.
+    // TV4 gửi thông báo kết quả sau khi ghi xong Nhật ký.
     const results = Platform.OS === 'web' ? undefined :
       Notifications.addNotificationReceivedListener(({ request }) => {
         if (request.identifier.startsWith(resultNotificationId('')) && request.content.data?.kind === 'info') {

@@ -11,6 +11,9 @@ import {
 import { ActivityQuickType, MainTabScreenProps } from '../../../app/navigation.types';
 import { COLORS, SPACING, useAppTheme } from '../../../theme';
 import { DeskSessionCard } from '../components/DeskSessionCard';
+import { DailyProgressHeroCard } from '../components/DailyProgressHeroCard';
+import { WeeklyTrendChartCard } from '../components/WeeklyTrendChartCard';
+
 export type HomeScreenProps = MainTabScreenProps<'HomeTab'>;
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
@@ -107,12 +110,22 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
         </View>
       </View>
 
+      {state.status === 'ready' && (
+        <View style={styles.analytics}>
+          <DailyProgressHeroCard summary={state.summary} />
+          <WeeklyTrendChartCard summary={state.summary} />
+        </View>
+      )}
       <MedicalDisclaimerBanner />
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
+  analytics: {
+    gap: SPACING.md,
+    marginBottom: SPACING.lg,
+  },
   divider: {
     height: 1,
     backgroundColor: COLORS.divider,

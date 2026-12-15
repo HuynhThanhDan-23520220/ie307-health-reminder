@@ -2,96 +2,64 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { AppText, AppCard } from '../../../components';
 import { COLORS, RADIUS, SPACING } from '../../../theme';
-import { DailyTrendItem, STREAK_COMPLETION_RATIO } from '../types/dashboard.types';
+import type { DashboardSummaryData } from '../types/dashboard.types';
 
-export interface WeeklyTrendChartCardProps {
-  weeklyTrend: DailyTrendItem[];
-  lastWeekAverageMinutes: number;
-}
-
-/**
- * Biểu đồ Xu hướng Hoạt động 7 ngày trong tuần
- */
-export const WeeklyTrendChartCard: React.FC<WeeklyTrendChartCardProps> = ({
-  weeklyTrend,
-  lastWeekAverageMinutes,
-}) => {
-  const totalThisWeek = weeklyTrend.reduce((sum, item) => sum + item.minutes, 0);
-  const currentWeekAvg = Math.round(totalThisWeek / Math.max(weeklyTrend.length, 1));
-  const diffMinutes = currentWeekAvg - lastWeekAverageMinutes;
-  const maxMinutes = Math.max(...weeklyTrend.map((d) => d.minutes), 40);
+export function WeeklyTrendChartCard({ summary }: { summary: DashboardSummaryData }) {
+  const { weeklyTrend, weekMinutes, previousWeekMinutes, daysElapsed } = summary;
+  const difference = weekMinutes - previousWeekMinutes;
+  const average = Math.round(weekMinutes / daysElapsed * 10) / 10;
+  const peak = Math.max(1, ...weeklyTrend.map(day => Math.max(day.minutes ?? 0, day.previousMinutes)));
+  const period = daysElapsed === 1 ? 'Thứ Hai' : `T2 – ${weeklyTrend[daysElapsed - 1].dayLabel}`;
 
   return (
     <AppCard>
-      <View style={styles.headerRow}>
-        <View style={styles.titleContainer}>
-          <AppText variant="subtitle" weight="bold" color={COLORS.textPrimary}>
-            📊 Phong độ Vận động Tuần này
-          </AppText>
-          <AppText variant="caption" color={COLORS.textSecondary}>
-            Trung bình {currentWeekAvg} phút/ngày ({diffMinutes >= 0 ? `+${diffMinutes}` : diffMinutes}{' '}
-            phút so với tuần trước)
-          </AppText>
-        </View>
-      </View>
-
+      <AppText variant="subtitle" weight="bold">Vận động trong tuần</AppText>
+      <AppText variant="bodySmall" color={COLORS.textSecondary}>
+        {period} · {weekMinutes} phút · Trung bình {String(average).replace('.', ',')} phút/ngày
+      </AppText>
+      <AppText variant="caption" color={COLORS.textSecondary}>
+        {difference === 0
+          ? 'Bằng cùng kỳ tuần trước'
+          : `${difference > 0 ? 'Tăng' : 'Giảm'} ${Math.abs(difference)} phút so với cùng kỳ tuần trước`}
+      </AppText>
       <View style={styles.chartRow}>
-        {weeklyTrend.map((item) => {
-          const heightRatio = Math.max(Math.round((item.minutes / maxMinutes) * 100), 14);
-          const metStreak = item.minutes >= item.goalMinutes * STREAK_COMPLETION_RATIO;
-
-          return (
-            <View key={item.dayLabel} style={styles.barColumn}>
-              <AppText variant="caption" color={COLORS.textSecondary} align="center">
-                {item.minutes}p
-              </AppText>
-              <View style={styles.barTrack}>
-                <View
-                  style={[
-                    styles.barFill,
-                    {
-                      height: `${heightRatio}%`,
-                      backgroundColor: metStreak ? COLORS.primary : COLORS.primarySoft,
-                    },
-                  ]}
-                />
-              </View>
-              <AppText variant="caption" weight="600" color={COLORS.textPrimary} align="center">
-                {item.dayLabel}
-              </AppText>
+        {weeklyTrend.map(({ dayLabel, minutes, previousMinutes }) => (
+          <View
+            key={dayLabel}
+            style={styles.barColumn}
+            accessible
+            accessibilityLabel={`${dayLabel}, ${minutes === null ? 'chưa tới' : `tuần này ${minutes} phút`}, tuần trước ${previousMinutes} phút`}
+          >
+            <AppText variant="caption" align="center">{minutes ?? '–'}</AppText>
+            <View style={styles.barTrack}>
+              <View style={[styles.barFill, {
+                height: `${previousMinutes / peak * 100}%`,
+                backgroundColor: COLORS.textMuted,
+              }]} />
+              <View style={[styles.barFill, {
+                height: `${(minutes ?? 0) / peak * 100}%`,
+                backgroundColor: COLORS.primary,
+              }]} />
             </View>
-          );
-        })}
+            <AppText variant="caption" weight="600" align="center">{dayLabel}</AppText>
+          </View>
+        ))}
       </View>
-
       <View style={styles.legendRow}>
         <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: COLORS.primary }]} />
-          <AppText variant="caption" color={COLORS.textSecondary}>
-            Đạt chuẩn giữ chuỗi (≥ 80%)
-          </AppText>
+          <View style={[styles.legendDot, { backgroundColor: COLORS.textMuted }]} />
+          <AppText variant="caption">Tuần trước</AppText>
         </View>
         <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: COLORS.primarySoft }]} />
-          <AppText variant="caption" color={COLORS.textSecondary}>
-            Dưới mốc 80%
-          </AppText>
+          <View style={[styles.legendDot, { backgroundColor: COLORS.primary }]} />
+          <AppText variant="caption">Tuần này (phút)</AppText>
         </View>
       </View>
     </AppCard>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: SPACING.md,
-  },
-  titleContainer: {
-    flex: 1,
-  },
   chartRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -104,17 +72,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   barTrack: {
-    width: '65%',
-    maxWidth: 26,
+    width: '100%',
+    maxWidth: 32,
     height: 96,
-    backgroundColor: COLORS.surfaceMuted,
-    borderRadius: RADIUS.sm,
-    justifyContent: 'flex-end',
-    overflow: 'hidden',
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 2,
     marginVertical: SPACING.xs,
   },
   barFill: {
-    width: '100%',
+    flex: 1,
     borderRadius: RADIUS.sm,
   },
   legendRow: {

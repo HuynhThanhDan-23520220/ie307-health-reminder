@@ -76,8 +76,11 @@ function mockDashboard(minutes: number[], target: number | null = 30) {
     minutes.push(row.duration_minutes);
     return { error: null };
   });
-  const order = jest.fn(async () => ({
-    data: minutes.map((duration_minutes, id) => ({ id: String(id), duration_minutes })),
+  const range = jest.fn(async (from: number, to: number) => ({
+    data: minutes.slice(from, to + 1).map(duration_minutes => ({
+      occurred_at: new Date().toISOString(), duration_minutes,
+    })),
+    count: minutes.length,
     error: null,
   }));
   jest.mocked(supabase.from).mockImplementation((table: string) => {
@@ -87,11 +90,11 @@ function mockDashboard(minutes: number[], target: number | null = 30) {
       insert,
       select: () => ({
         eq: () => ({ maybeSingle: async () => ({ data: table === 'profiles' ? profile : goal, error: null }) }),
-        gte: () => ({ lt: () => ({ order }) }),
+        lt: () => ({ order: () => ({ order: () => ({ range }) }) }),
       }),
     } as unknown as ReturnType<typeof supabase.from>;
   });
-  return { insert, order };
+  return { insert, range };
 }
 
 async function renderDashboard() {
@@ -267,7 +270,7 @@ test('mở lại ứng dụng và thử lại sau mất mạng vẫn dùng cùng
 
 test('kết quả hoàn thành từ TV4 làm mới dữ liệu, không ghi thêm hoạt động', async () => {
   const minutes = [10];
-  const { insert, order } = mockDashboard(minutes);
+  const { insert, range } = mockDashboard(minutes);
   await renderDashboard();
   expect(await screen.findByText('10 / 30 phút')).toBeOnTheScreen();
   const listener = jest.mocked(Notifications.addNotificationReceivedListener).mock.calls.at(-1)![0];
@@ -283,7 +286,7 @@ test('kết quả hoàn thành từ TV4 làm mới dữ liệu, không ghi thêm
     },
   });
   await act(async () => emit('snooze:123', 'reminder'));
-  expect(order).toHaveBeenCalledTimes(1);
+  expect(range).toHaveBeenCalledTimes(1);
   minutes.push(5);
   await act(async () => emit('result:rem:123:1', 'info'));
   expect(await screen.findByText('15 / 30 phút')).toBeOnTheScreen();
@@ -400,12 +403,34 @@ test('tài khoản chưa có hoạt động và mục tiêu hiển thị dữ li
   expect(screen.getByText('Danh')).toBeOnTheScreen();
   expect(screen.getByText('0 phút')).toBeOnTheScreen();
   expect(screen.getByText('0 lượt')).toBeOnTheScreen();
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.getByText('Vận động trong tuần')).toBeOnTheScreen();
   expect(screen.queryByText(/Check-in nhanh|1200 ml|demo/i)).toBeNull();
 });
 
+test('vượt mục tiêu vẫn hiện phần trăm thực tế, thanh tiến độ dừng ở 100%', async () => {
+  mockDashboard([15, 30]);
+  await renderDashboard();
+  expect(await screen.findByText('150%')).toBeOnTheScreen();
+  expect(screen.getByRole('progressbar').props.accessibilityValue.now).toBe(100);
+  expect(screen.getByText('Chuỗi hiện tại 1 ngày · Kỷ lục 1 ngày')).toBeOnTheScreen();
+});
+
+test('tải tiếp khi máy chủ trả về ít bản ghi hơn số lượt thực tế', async () => {
+  const { range } = mockDashboard([10, 20]);
+  range.mockResolvedValueOnce({
+    data: [{ duration_minutes: 10, occurred_at: new Date().toISOString() }],
+    count: 2, error: null,
+  });
+  await renderDashboard();
+  expect(await screen.findByText('30 / 30 phút')).toBeOnTheScreen();
+  expect(range).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('2 lượt')).toBeOnTheScreen();
+});
+
 test('lỗi tải nhật ký cho phép thử lại và lấy tổng từ các bản ghi', async () => {
-  const { order } = mockDashboard([7, 12], 45);
-  order.mockRejectedValueOnce(new Error('offline'));
+  const { range } = mockDashboard([7, 12], 45);
+  range.mockRejectedValueOnce(new Error('offline'));
   await renderDashboard();
   await fireEvent.press(await screen.findByRole('button', { name: 'Thử lại' }));
   expect(await screen.findByText('19 / 45 phút')).toBeOnTheScreen();

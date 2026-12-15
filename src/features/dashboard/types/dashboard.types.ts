@@ -6,8 +6,8 @@
 
 export interface DailyTrendItem {
   dayLabel: string;       // Thứ (T2, T3, T4, T5, T6, T7, CN)
-  minutes: number;        // Số phút vận động trong ngày
-  goalMinutes: number;    // Mục tiêu của ngày đó
+  minutes: number | null; // Ngày chưa tới được để trống.
+  previousMinutes: number;
 }
 
 export interface DashboardSummaryData {
@@ -15,6 +15,12 @@ export interface DashboardSummaryData {
   todayMinutes: number;
   dailyGoalMinutes: number | null;
   completedSessionsToday: number;
+  currentStreakDays: number;
+  longestStreakDays: number;
+  weeklyTrend: DailyTrendItem[];
+  weekMinutes: number;
+  previousWeekMinutes: number;
+  daysElapsed: number;
 }
 
 /**
@@ -25,7 +31,7 @@ export const STREAK_COMPLETION_RATIO = 0.8;
 
 export const calculateGoalMetrics = (todayMinutes: number, dailyGoalMinutes: number) => {
   const safeGoal = Math.max(dailyGoalMinutes, 1);
-  const progressPercent = Math.min(Math.round((todayMinutes / safeGoal) * 100), 100);
+  const progressPercent = Math.floor((todayMinutes * 100) / safeGoal);
   const streakRequiredMinutes = Math.ceil(safeGoal * STREAK_COMPLETION_RATIO);
   const isStreakMaintainedToday = todayMinutes >= streakRequiredMinutes;
   const remainingForStreak = Math.max(streakRequiredMinutes - todayMinutes, 0);
