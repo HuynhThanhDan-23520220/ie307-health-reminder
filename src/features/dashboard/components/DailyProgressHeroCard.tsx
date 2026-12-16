@@ -1,17 +1,36 @@
-import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import React, { useEffect } from 'react';
+import { Animated, Easing, View, StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import Flame from 'lucide-react-native/icons/flame';
 import { AppText, AppCard } from '../../../components';
 import { COLORS, SPACING, useAppTheme } from '../../../theme';
 import { calculateGoalMetrics, DashboardSummaryData } from '../types/dashboard.types';
 
+const AnimatedPath = Animated.createAnimatedComponent(Path);
 const arc = 'M 8 58 A 50 50 0 0 1 108 58';
 const arcLength = 50 * Math.PI;
 
 function GoalGauge({ progress }: { progress: number }) {
   // Vòng cung dừng ở 100%, còn con số vẫn cho biết hôm nay đã vượt bao nhiêu.
   const percent = Math.min(100, progress);
+  const { reduceMotion } = useAppTheme();
+  const offset = arcLength * (1 - percent / 100);
+  const [drawnOffset] = React.useState(() => new Animated.Value(reduceMotion ? offset : arcLength));
+  useEffect(() => {
+    if (reduceMotion || percent === 0) {
+      drawnOffset.setValue(offset);
+      return;
+    }
+    // Chỉ nội suy nét vẽ SVG. Số phần trăm và trình đọc màn hình luôn nhận giá trị thật.
+    const animation = Animated.timing(drawnOffset, {
+      toValue: offset,
+      duration: 360,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [drawnOffset, offset, percent, reduceMotion]);
   return (
     <View style={styles.gauge}>
       <View
@@ -23,13 +42,13 @@ function GoalGauge({ progress }: { progress: number }) {
         <Svg width={116} height={66} viewBox="0 0 116 66" accessible={false}>
           <Path d={arc} stroke={COLORS.surface} strokeWidth={12} strokeLinecap="round" fill="none" />
           {percent > 0 && (
-            <Path
+            <AnimatedPath
               d={arc}
               stroke={COLORS.emerald}
               strokeWidth={12}
               strokeLinecap="round"
               strokeDasharray={[arcLength, arcLength]}
-              strokeDashoffset={arcLength * (1 - percent / 100)}
+              strokeDashoffset={drawnOffset}
               fill="none"
             />
           )}

@@ -3,7 +3,7 @@ import Svg, { Path } from 'react-native-svg';
 import Play from 'lucide-react-native/icons/play';
 import Square from 'lucide-react-native/icons/square';
 import StretchHorizontal from 'lucide-react-native/icons/stretch-horizontal';
-import { AppState, Image, StyleSheet, View } from 'react-native';
+import { Animated, AppState, Platform, StyleSheet, View } from 'react-native';
 import { AppButton, AppCard, AppText } from '../../../components';
 import { COLORS, RADIUS, SPACING, useAppTheme } from '../../../theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -40,7 +40,7 @@ function readSession(raw: string): Session | null {
 }
 
 export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: () => void }) {
-  const { responsive } = useAppTheme();
+  const { responsive, reduceMotion } = useAppTheme();
   const storageKey = `breakflow:desk-break:${userId}`;
   const [now, setNow] = useState(Date.now);
   const [session, setSession] = useState<Session | null>(null);
@@ -188,6 +188,24 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
     actions = <AppButton key="retry" title="Thử lưu lại" loading={busy} onPress={() => changeSession(session)} />;
   }
 
+  const [lift] = useState(() => new Animated.Value(0));
+  const phase = session?.kind;
+  const previousPhase = useRef(phase);
+  useEffect(() => {
+    // Mầm cây chỉ nhún một lần lúc đổi phiên, không chạy theo từng giây của đồng hồ.
+    const changed = previousPhase.current !== phase;
+    previousPhase.current = phase;
+    lift.setValue(0);
+    if (!changed || reduceMotion) return;
+    const useNativeDriver = Platform.OS !== 'web';
+    const animation = Animated.sequence([
+      Animated.timing(lift, { toValue: -5, duration: 120, useNativeDriver }),
+      Animated.timing(lift, { toValue: 0, duration: 180, useNativeDriver }),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [lift, phase, reduceMotion]);
+
   const resting = session?.kind === 'rest';
   const compact = !responsive.useTwoColumnRow;
   const innerWidth = responsive.contentMaxWidth - 2 * (responsive.horizontalPadding + SPACING.lg + 1);
@@ -225,9 +243,9 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
           </AppText>
           <AppText variant="bodySmall" color={COLORS.textSecondary}>{hint}</AppText>
         </View>
-        <Image
+        <Animated.Image
           source={require('../../../../assets/brand/icon.png')}
-          style={[styles.mascot, { width: mascotSize, height: mascotSize }]}
+          style={[styles.mascot, { width: mascotSize, height: mascotSize, transform: [{ translateY: lift }] }]}
           accessible={false}
         />
       </View>

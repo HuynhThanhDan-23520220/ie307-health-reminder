@@ -164,7 +164,7 @@ interface PickerProps {
 
 // Each opening mounts a fresh draft. Late scroll events can only update the old dialog.
 function TimeDialog({ value, onChange, onClose }: PickerProps & { onClose: () => void }) {
-  const { fontsLoaded } = useAppTheme();
+  const { fontsLoaded, reduceMotion } = useAppTheme();
   const [hh, mm] = value.split(':');
   const [hour, setHour] = useState(Number(hh));
   const [minute, setMinute] = useState(Number(mm));
@@ -215,7 +215,7 @@ function TimeDialog({ value, onChange, onClose }: PickerProps & { onClose: () =>
   );
 
   return (
-    <Modal transparent animationType="fade" onRequestClose={onClose} testID="reminder-time-picker-modal">
+    <Modal transparent animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={onClose} testID="reminder-time-picker-modal">
       <View style={[styles.backdrop, { paddingTop: insets?.top, paddingBottom: insets?.bottom }]}>
         <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={[styles.card, { maxHeight: layout.availableHeight }]}>

@@ -46,7 +46,7 @@ function TabHeader({ title, home }: { title: string; home: boolean }) {
 }
 
 export const AppNavigator: React.FC = () => {
-  const { responsive, fontsLoaded, getFontSize } = useAppTheme();
+  const { responsive, fontsLoaded, getFontSize, reduceMotion } = useAppTheme();
   const { fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const bottom = Math.max(insets.bottom, SPACING.sm);
@@ -113,6 +113,7 @@ export const AppNavigator: React.FC = () => {
             header: ({ options }) => (
               <TabHeader title={String(options.headerTitle ?? options.title)} home={route.name === 'HomeTab'} />
             ),
+            animation: reduceMotion ? 'none' : 'fade',
             sceneStyle: styles.scene,
             tabBarHideOnKeyboard: true,
             tabBarLabelPosition: 'below-icon',
