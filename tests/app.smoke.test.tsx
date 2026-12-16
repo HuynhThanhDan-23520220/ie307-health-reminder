@@ -437,6 +437,10 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
   await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu lịch nhắc' }));
   expect(await screen.findByText('Đã tạo lịch 10:30.')).toBeOnTheScreen();
+  // Lịch vừa lưu phải xuất hiện đúng trạng thái và các ngày đã chọn.
+  expect(screen.getByText('Lịch đã lưu')).toBeOnTheScreen();
+  expect(screen.getByText('Đang bật')).toBeOnTheScreen();
+  expect(screen.getByText('Lặp: T2, T3, T4, T5, T6')).toBeOnTheScreen();
   expect(screen.getAllByText('10:30')).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Sửa' })).toBeNull();
 
@@ -447,6 +451,7 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
   await act(() => jest.advanceTimersByTimeAsync(601));
   await fireEvent.press(screen.getByRole('button', { name: 'Xóa' }));
   expect(screen.getAllByText('10:30')).toHaveLength(1);
+  expect(screen.queryByText('Lịch đã lưu')).toBeNull();
 });
 
 test('tài khoản chưa có hoạt động và mục tiêu hiển thị dữ liệu trống', async () => {

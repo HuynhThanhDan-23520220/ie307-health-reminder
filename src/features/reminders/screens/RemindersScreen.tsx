@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Bell from 'lucide-react-native/icons/bell';
+import BellOff from 'lucide-react-native/icons/bell-off';
+import BellRing from 'lucide-react-native/icons/bell-ring';
+import CircleCheck from 'lucide-react-native/icons/circle-check';
+import Trash2 from 'lucide-react-native/icons/trash-2';
 import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
-import { COLORS, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING, useAppTheme } from '../../../theme';
+import { COLORS, FONTS, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING, useAppTheme } from '../../../theme';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { ReminderTimePicker } from '../components/ReminderTimePicker';
 import {
@@ -29,11 +34,14 @@ async function loadReminders() {
 
 const DAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']; // index + 1 = isoDay
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
-const CLOCK_FONT_FAMILY = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
+// Mỗi ngày cần đủ chỗ chạm, kể cả khi bảy nút không vừa một hàng.
+const WEEK_WIDTH = 7 * MIN_TOUCH_TARGET_SIZE + 6 * SPACING.xs;
 
 export const RemindersScreen: React.FC = () => {
   const { user } = useAuth();
-  const { responsive } = useAppTheme();
+  const { responsive, fontsLoaded } = useAppTheme();
+  const innerWidth = Math.min(responsive.width, responsive.contentMaxWidth) - 2 * responsive.horizontalPadding;
+  const splitWeek = innerWidth < WEEK_WIDTH || !responsive.useTwoColumnRow;
   const [items, setItems] = useState<ReminderSchedule[]>([]);
   const [time, setTime] = useState('09:00');
   const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5]);
@@ -102,7 +110,7 @@ export const RemindersScreen: React.FC = () => {
   if (!user) {
     return (
       <ScreenContainer>
-        <AppCard>
+        <AppCard tone="mint">
           <AppText>Đăng nhập để đặt lịch nhắc.</AppText>
         </AppCard>
       </ScreenContainer>
@@ -112,69 +120,79 @@ export const RemindersScreen: React.FC = () => {
   return (
     <ScreenContainer>
       {needExactAlarm && (
-        <AppCard>
-          <AppText variant="bodySmall" color={COLORS.textSecondary} style={styles.noticeSpacing}>
+        <AppCard tone="peach">
+          <AppText variant="bodySmall" color={COLORS.warning} style={styles.noticeSpacing}>
             Android chưa cho phép “Báo thức & lời nhắc”, thông báo có thể đến trễ vài phút.
           </AppText>
           <AppButton title="Mở cài đặt" variant="outline" onPress={() => void openExactAlarmSettings()} />
         </AppCard>
       )}
 
-      <AppCard borderColor={COLORS.border}>
-        <AppText variant="subtitle" weight="bold" color={COLORS.textPrimary}>
+      <View style={styles.titleRow}>
+        <View style={styles.bellIcon}>
+          <Bell size={24} color={COLORS.primary} accessible={false} />
+        </View>
+        <AppText variant="title" weight="bold" accessibilityRole="header">
           Tạo lịch nhắc mới
         </AppText>
-        <AppText variant="caption" color={COLORS.textSecondary} style={styles.fieldHint}>
-          Giờ địa phương (24 giờ)
-        </AppText>
-        <ReminderTimePicker value={time} onChange={setTime} disabled={busy} />
-        <AppText variant="caption" color={COLORS.textSecondary} style={styles.fieldHint}>
-          Ngày lặp trong tuần
-        </AppText>
-        <View style={styles.dayRow}>
-          {DAY_LABELS.map((label, i) => {
-            const d = i + 1;
-            const active = days.includes(d);
-            return (
-              <Pressable
-                key={d}
-                onPress={() => toggleDay(d)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`Ngày ${label}`}
-                style={[styles.day, active && styles.dayActive]}
+      </View>
+      <ReminderTimePicker value={time} onChange={setTime} disabled={busy} />
+      <AppText variant="bodySmall" weight="600" style={styles.fieldHint}>
+        Ngày lặp trong tuần
+      </AppText>
+      <View style={styles.dayRow}>
+        {DAY_LABELS.map((label, i) => {
+          const d = i + 1;
+          const active = days.includes(d);
+          return (
+            <Pressable
+              key={d}
+              onPress={() => toggleDay(d)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`Ngày ${label}`}
+              style={({ pressed }) => [
+                styles.day, splitWeek && styles.splitDay, active && styles.dayActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              <AppText
+                variant="bodySmall"
+                weight="bold"
+                color={active ? COLORS.primaryDark : COLORS.textMuted}
               >
-                <AppText
-                  variant="bodySmall"
-                  weight="bold"
-                  color={active ? COLORS.textOnPrimary : COLORS.textPrimary}
-                >
-                  {label}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-        <View style={styles.formButtons}>
-          <AppButton title="Lưu lịch nhắc" variant="primary" onPress={onCreate} loading={busy} />
-          <AppButton
-            title="Nhắc thử sau 10 giây"
-            variant="outline"
-            disabled={busy}
-            onPress={() => run(() => scheduleTestReminder(user.id))}
-          />
-        </View>
-        {message && (
-          <AppText variant="bodySmall" weight="600" color={COLORS.primary} style={styles.messageText} accessibilityLiveRegion="polite">
-            {message}
-          </AppText>
-        )}
-      </AppCard>
+                {label}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={styles.formButtons}>
+        <AppButton title="Lưu lịch nhắc" icon={CircleCheck} variant="primary" onPress={onCreate} loading={busy} />
+        <AppButton
+          title="Nhắc thử sau 10 giây"
+          icon={BellRing}
+          variant="outline"
+          disabled={busy}
+          onPress={() => run(() => scheduleTestReminder(user.id))}
+        />
+      </View>
+      {message && (
+        <AppText variant="bodySmall" weight="600" color={COLORS.primary} style={styles.messageText} accessibilityLiveRegion="polite">
+          {message}
+        </AppText>
+      )}
 
+      {items.length > 0 && (
+        <AppText variant="subtitle" weight="bold" accessibilityRole="header" style={styles.savedTitle}>
+          Lịch đã lưu
+        </AppText>
+      )}
       {items.map((item) => (
         <AppCard
           key={item.id}
-          borderColor={item.enabled ? COLORS.border : COLORS.divider}
+          tone={item.enabled ? 'mint' : 'plain'}
+          padding={SPACING.lg}
         >
           <View style={styles.itemHeader}>
             <AppText
@@ -182,7 +200,7 @@ export const RemindersScreen: React.FC = () => {
               weight="bold"
               color={item.enabled ? COLORS.textPrimary : COLORS.textMuted}
               maxFontSizeMultiplier={1.4}
-              style={styles.itemTime}
+              style={[styles.itemTime, fontsLoaded && { fontFamily: FONTS.clock }]}
             >
               {item.local_time.slice(0, 5)}
             </AppText>
@@ -192,6 +210,9 @@ export const RemindersScreen: React.FC = () => {
                 item.enabled ? styles.statusBadgeOn : styles.statusBadgeOff,
               ]}
             >
+              {item.enabled
+                ? <Bell size={16} color={COLORS.primary} accessible={false} />
+                : <BellOff size={16} color={COLORS.textMuted} accessible={false} />}
               <AppText
                 variant="caption"
                 weight="bold"
@@ -217,14 +238,15 @@ export const RemindersScreen: React.FC = () => {
               variant="outline"
               onPress={() => onToggle(item)}
               disabled={busy}
-              style={styles.actionButton}
+              style={responsive.useTwoColumnRow ? styles.actionButton : undefined}
             />
             <AppButton
               title="Xóa"
-              variant="danger"
+              variant="outline"
+              icon={Trash2}
               onPress={() => onDelete(item)}
               disabled={busy}
-              style={styles.actionButton}
+              style={[responsive.useTwoColumnRow && styles.actionButton, styles.deleteButton]}
             />
           </View>
         </AppCard>
@@ -234,23 +256,36 @@ export const RemindersScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  titleRow: {
+    flexDirection: 'row', alignItems: 'center', gap: SPACING.md, marginBottom: SPACING.md,
+  },
+  bellIcon: {
+    width: 44, height: 44, borderRadius: RADIUS.lg, backgroundColor: COLORS.butter,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  savedTitle: { marginTop: SPACING.xl, marginBottom: SPACING.md },
   noticeSpacing: {
     marginBottom: SPACING.sm,
   },
   fieldHint: {
     marginTop: SPACING.md,
-    marginBottom: SPACING.xs,
+    marginBottom: SPACING.sm,
   },
   dayRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.sm,
+    justifyContent: 'center',
+    gap: SPACING.xs,
     marginBottom: SPACING.lg,
   },
+  splitDay: { flexBasis: '23%', flexGrow: 0 },
+  pressed: { opacity: 0.7 },
   day: {
+    flexGrow: 1,
+    flexBasis: 0,
     minWidth: MIN_TOUCH_TARGET_SIZE,
     minHeight: MIN_TOUCH_TARGET_SIZE,
-    paddingHorizontal: SPACING.sm,
+    paddingHorizontal: SPACING.xs,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: RADIUS.full,
@@ -259,13 +294,15 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
   },
   dayActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primarySoft,
+    borderColor: COLORS.emerald,
   },
   formButtons: {
     gap: SPACING.sm,
   },
+  deleteButton: { backgroundColor: COLORS.dangerLight, borderColor: 'transparent' },
   messageText: {
+    padding: SPACING.md, borderRadius: RADIUS.md, backgroundColor: COLORS.surfaceMuted,
     marginTop: SPACING.md,
   },
   itemHeader: {
@@ -276,17 +313,17 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   itemTime: {
-    fontFamily: CLOCK_FONT_FAMILY,
     fontVariant: ['tabular-nums'],
   },
   statusBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: SPACING.xs,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.xs,
     borderRadius: RADIUS.full,
     borderWidth: 1,
   },
   statusBadgeOn: {
-    backgroundColor: COLORS.primaryLight,
+    backgroundColor: COLORS.surface,
     borderColor: COLORS.primarySoft,
   },
   statusBadgeOff: {

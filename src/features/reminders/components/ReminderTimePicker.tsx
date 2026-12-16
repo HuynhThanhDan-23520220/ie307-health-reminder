@@ -1,11 +1,14 @@
 import React, { ComponentRef, useContext, useEffect, useRef, useState } from 'react';
 import {
-  Modal, NativeScrollEvent, NativeSyntheticEvent, Platform, Pressable,
+  Modal, NativeScrollEvent, NativeSyntheticEvent, Pressable,
   ScrollView, StyleSheet, useWindowDimensions, View,
 } from 'react-native';
+import Clock from 'lucide-react-native/icons/clock';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
+import Svg, { Path } from 'react-native-svg';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { AppButton, AppText } from '../../../components';
-import { COLORS, FONT_SIZES, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING } from '../../../theme';
+import { COLORS, FONTS, FONT_SIZES, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING, useAppTheme } from '../../../theme';
 
 const ROW = MIN_TOUCH_TARGET_SIZE;
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -110,7 +113,7 @@ function TimeColumn({ unit, value, layout, onSelect, onMoving }: ColumnProps) {
     <ScrollView
       ref={list}
       accessibilityLabel={`Danh sách ${unit}`}
-      style={styles.column}
+      style={styles.wheel}
       contentOffset={initialOffset}
       contentContainerStyle={{ paddingVertical: layout.verticalPadding }}
       onContentSizeChange={() => list.current?.scrollTo?.({ y: value * ROW, animated: false })}
@@ -161,6 +164,7 @@ interface PickerProps {
 
 // Each opening mounts a fresh draft. Late scroll events can only update the old dialog.
 function TimeDialog({ value, onChange, onClose }: PickerProps & { onClose: () => void }) {
+  const { fontsLoaded } = useAppTheme();
   const [hh, mm] = value.split(':');
   const [hour, setHour] = useState(Number(hh));
   const [minute, setMinute] = useState(Number(mm));
@@ -182,7 +186,7 @@ function TimeDialog({ value, onChange, onClose }: PickerProps & { onClose: () =>
           {width / fontScale < 260 ? 'Chọn giờ' : 'Chọn giờ nhắc (24 giờ)'}
         </AppText>
         <AppText variant="hero" weight="bold" color={COLORS.primary}
-          style={styles.digits} maxFontSizeMultiplier={1.4}>
+          style={[styles.digits, fontsLoaded && { fontFamily: FONTS.clock }]} maxFontSizeMultiplier={1.4}>
           {time}
         </AppText>
       </View>
@@ -236,13 +240,23 @@ export function ReminderTimePicker({ value, onChange, disabled = false }: Picker
         onPress={() => setOpen(true)}
         style={({ pressed }) => [styles.trigger, { opacity: disabled ? 0.55 : pressed ? 0.8 : 1 }]}
       >
-        <View style={styles.row}>
-          <AppText variant="title" accessible={false}>◷ </AppText>
-          <AppText variant="heading" weight="bold" style={styles.digits} maxFontSizeMultiplier={1.4}>
+        <View pointerEvents="none" style={styles.hills}>
+          <Svg width="100%" height="100%" viewBox="0 0 320 36" preserveAspectRatio="none" accessible={false}>
+            <Path d="M0 6 Q43 2 83 22 T172 28 Q256 6 320 24 V36 H0Z" fill="#B4D77E" />
+            <Path d="M0 18 Q26 12 67 36 H0Z M168 36 Q216 19 254 24 Q293 4 320 6 V36Z" fill="#68AB71" />
+            <Path d="M252 36 Q294 15 320 18 V36Z" fill={COLORS.emerald} />
+          </Svg>
+        </View>
+        <AppText variant="bodySmall" weight="600" color={COLORS.hydration} align="center">
+          Giờ địa phương (24 giờ)
+        </AppText>
+        <View style={styles.clockRow}>
+          <Clock size={26} color={COLORS.primary} accessible={false} />
+          <AppText variant="clock" weight="bold" style={styles.digits} maxFontSizeMultiplier={1.4}>
             {value}
           </AppText>
+          <ChevronRight size={26} color={COLORS.primary} accessible={false} />
         </View>
-        <AppText variant="bodySmall" weight="600" color={COLORS.primary}>Chọn giờ ▾</AppText>
       </Pressable>
       {open && <TimeDialog value={value} onChange={onChange} onClose={() => setOpen(false)} />}
     </View>
@@ -251,20 +265,24 @@ export function ReminderTimePicker({ value, onChange, disabled = false }: Picker
 
 const styles = StyleSheet.create({
   trigger: {
-    minHeight: 56, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.surface, paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: SPACING.sm,
+    backgroundColor: COLORS.hydrationLight, borderRadius: RADIUS.xl, overflow: 'hidden',
+    paddingTop: SPACING.md, paddingBottom: SPACING.xxl, alignItems: 'center',
   },
-  digits: { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontVariant: ['tabular-nums'] },
+  // Giữ phần đồi phía dưới để không che giờ khi người dùng tăng cỡ chữ.
+  hills: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 28 },
+  clockRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.md },
+  digits: { fontVariant: ['tabular-nums'] },
   backdrop: {
-    flex: 1, backgroundColor: 'rgba(20, 20, 19, 0.45)', justifyContent: 'center',
-    alignItems: 'center', paddingHorizontal: SPACING.lg,
+    flex: 1, backgroundColor: 'rgba(6, 57, 39, 0.45)', justifyContent: 'flex-end',
+    alignItems: 'center',
   },
-  card: { width: '100%', maxWidth: 440, backgroundColor: COLORS.surface, borderRadius: RADIUS.lg, overflow: 'hidden' },
+  card: { width: '100%', maxWidth: 440, backgroundColor: COLORS.background, borderTopLeftRadius: RADIUS.xxl, borderTopRightRadius: RADIUS.xxl, overflow: 'hidden' },
   sheet: { padding: SPACING.xl, gap: SPACING.md },
   header: { alignItems: 'center', gap: SPACING.xs },
   row: { flexDirection: 'row', alignItems: 'center' },
   column: { flex: 1 },
+  // Giới hạn vùng cuộn theo chiều cao hàng để các số không đè lên tiêu đề và nút bấm.
+  wheel: { flex: 1, alignSelf: 'stretch', minHeight: 0 },
   full: { width: '100%' },
   separator: { width: 24 },
   band: {
@@ -275,7 +293,7 @@ const styles = StyleSheet.create({
   stepper: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACING.xs },
   stepButton: {
     minWidth: ROW, minHeight: ROW, borderWidth: 1, borderColor: COLORS.border,
-    borderRadius: RADIUS.sm, justifyContent: 'center', alignItems: 'center',
+    backgroundColor: COLORS.primaryLight, borderRadius: RADIUS.full, justifyContent: 'center', alignItems: 'center',
   },
   actions: { gap: SPACING.sm },
 });
