@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
 import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
+import { Meadow } from '../../../components/common/Meadow';
 import { supabase } from '../../../services/supabase';
 import { COLORS, RADIUS, SPACING } from '../../../theme';
 import LogOut from 'lucide-react-native/icons/log-out';
@@ -258,12 +259,15 @@ function AuthTestForm() {
   if (user) {
     return (
       <ScreenContainer>
-        <AppCard backgroundColor={COLORS.primary} borderColor="transparent" style={styles.section}>
+        <AppCard backgroundColor={COLORS.primary} borderColor="transparent" style={styles.profile}>
+          <View pointerEvents="none" style={styles.hills}><Meadow /></View>
           <Image source={require('../../../../assets/brand/icon.png')} style={styles.avatar} accessible={false} />
           <AppText accessibilityRole="header" variant="title" weight="bold" color={COLORS.textOnPrimary}>
             Tài khoản của bạn
           </AppText>
-          <AppText selectable color={COLORS.textOnPrimary}>{user.email || 'Chưa có email'}</AppText>
+          <AppText selectable color={COLORS.textOnPrimary} style={styles.email}>
+            {user.email || 'Chưa có email'}
+          </AppText>
         </AppCard>
         <ProfileCard userId={user.id} />
         <AppButton
@@ -299,49 +303,54 @@ function AuthTestForm() {
           </AppText>
         )}
         {isInitializing && <AppText variant="bodySmall" color={COLORS.textSecondary}>Đang kiểm tra phiên…</AppText>}
-        <AuthField
-          accessibilityLabel="Email"
-          placeholder="ban@example.com"
-          value={email}
-          onChangeText={setEmail}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="email-address"
-          editable={!busy}
-        />
-        {!isForgotPassword && (
-          <AuthField
-            key={isRegistering ? 'register' : 'login'}
-            accessibilityLabel="Mật khẩu"
-            placeholder="••••••••"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!busy}
-          />
+        {/* Sau khi đăng ký, giữ đường quay lại đăng nhập và tránh gửi lại biểu mẫu đã xóa mật khẩu. */}
+        {message !== SIGNUP_SENT && (
+          <>
+            <AuthField
+              accessibilityLabel="Email"
+              placeholder="ban@example.com"
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              editable={!busy}
+            />
+            {!isForgotPassword && (
+              <AuthField
+                key={isRegistering ? 'register' : 'login'}
+                accessibilityLabel="Mật khẩu"
+                placeholder="••••••••"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!busy}
+              />
+            )}
+            {isRegistering && (
+              <AuthField
+                accessibilityLabel="Nhập lại mật khẩu"
+                placeholder="••••••••"
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!busy}
+              />
+            )}
+            {!checkEmail && <Feedback message={message || error?.message} />}
+            <AppButton
+              title={message === RESET_SENT ? 'Gửi lại email' : isForgotPassword ? 'Gửi email đặt lại mật khẩu' : isRegistering ? 'Đăng ký' : 'Đăng nhập'}
+              variant={checkEmail ? 'outline' : 'primary'}
+              debounceMs={0}
+              disabled={busy}
+              onPress={() => { void submit(); }}
+            />
+          </>
         )}
-        {isRegistering && (
-          <AuthField
-            accessibilityLabel="Nhập lại mật khẩu"
-            placeholder="••••••••"
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!busy}
-          />
-        )}
-        {!checkEmail && <Feedback message={message || error?.message} />}
-        <AppButton
-          title={isForgotPassword ? 'Gửi email đặt lại mật khẩu' : isRegistering ? 'Đăng ký' : 'Đăng nhập'}
-          variant="primary"
-          debounceMs={0}
-          disabled={busy}
-          onPress={() => { void submit(); }}
-        />
         {!isRegistering && !isForgotPassword && (
           <AppButton
             title="Quên mật khẩu?"
@@ -360,8 +369,8 @@ function AuthTestForm() {
         )}
         <AppButton
           title={isRegistering || isForgotPassword ? 'Quay lại đăng nhập' : 'Tạo tài khoản'}
-          style={styles.secondary}
-          variant="outline"
+          style={checkEmail ? undefined : styles.secondary}
+          variant={checkEmail ? 'primary' : 'outline'}
           debounceMs={0}
           disabled={busy}
           onPress={() => {
@@ -384,6 +393,10 @@ function AuthTestForm() {
 const styles = StyleSheet.create({
   section: { gap: SPACING.md },
   form: { gap: SPACING.md, paddingTop: SPACING.lg, paddingBottom: SPACING.xl },
+  profile: { overflow: 'hidden', gap: SPACING.sm },
+  // Để email dài xuống dòng mà vẫn nằm phía trên phần đồi sáng.
+  email: { marginBottom: 42 },
+  hills: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 50 },
   avatar: { width: 64, height: 64, borderRadius: RADIUS.xl },
   logout: { backgroundColor: COLORS.accentLight, borderColor: 'transparent' },
   feedback: { padding: SPACING.md, borderRadius: RADIUS.md },

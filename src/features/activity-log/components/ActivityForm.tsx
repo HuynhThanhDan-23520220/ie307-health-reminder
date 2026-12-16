@@ -131,11 +131,11 @@ function DateTimeField({ value, onChange, focusField }: {
     fontSize: responsive.isSmallScreen ? 20 : 24, paddingHorizontal: 0,
     ...(fontsLoaded ? { fontFamily: FONTS.clock } : { fontWeight: "700" as const }),
     color: COLORS.textPrimary,
-    textAlign: "center", minHeight: 50,
+    textAlign: "center", minHeight: 48,
   } as const;
 
   return (
-    <View style={{ gap: SPACING.md }}>
+    <View style={{ gap: SPACING.sm }}>
       <AppText variant="bodySmall" color={COLORS.textSecondary} align="center">
         Ngày / Tháng / Năm
       </AppText>
@@ -251,7 +251,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
       scrollsChildToFocus={Platform.OS === "android"}
     >
       {/* Thời lượng */}
-      <AppCard tone="mint" padding={SPACING.lg} style={{ gap: SPACING.md }}>
+      <AppCard tone="mint" padding={SPACING.md} style={{ gap: SPACING.sm }}>
         <FieldHeading icon={Timer} title="Bạn vận động bao lâu?" />
         <Controller
           control={control}
@@ -259,7 +259,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
           render={({ field: { value, onChange } }) => {
             const num = Number.isFinite(value) ? value : 0;
             return (
-              <View style={{ gap: SPACING.md }}>
+              <View style={{ gap: SPACING.sm }}>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                   <RoundButton label="−" a11y="Giảm 5 phút" onPress={() => onChange(Math.max(1, num - 5))} />
                   <View style={{ alignItems: "center", flex: 1 }}>
@@ -295,7 +295,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
       </AppCard>
 
       {/* Thời điểm */}
-      <AppCard tone="plain" padding={SPACING.lg} style={{ gap: SPACING.md }}>
+      <AppCard tone="plain" padding={SPACING.md} style={{ gap: SPACING.sm }}>
         <FieldHeading icon={CalendarDays} title="Bạn vận động lúc nào?" />
         <Controller
           control={control}
@@ -308,7 +308,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
       </AppCard>
 
       {/* Ghi chú */}
-      <AppCard tone="sky" padding={SPACING.lg} style={{ gap: SPACING.md }}>
+      <AppCard tone="sky" padding={SPACING.md} style={{ gap: SPACING.sm }}>
         <FieldHeading icon={PencilLine} title="Ghi chú (không bắt buộc)" />
         <Controller
           control={control}
@@ -325,7 +325,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
               placeholderTextColor={COLORS.textMuted}
               style={{
                 borderWidth: 1.5, borderColor: COLORS.border, borderRadius: RADIUS.md,
-                padding: SPACING.md, fontSize: 17, minHeight: 80,
+                padding: SPACING.md, fontSize: 16, minHeight: 64,
                 color: COLORS.textPrimary, backgroundColor: COLORS.surface,
                 textAlignVertical: "top",
               }}
@@ -341,16 +341,18 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
         </AppCard>
       )}
 
-      <AppButton
-        title={submitError ? "Thử lại" : submitLabel}
-        variant="primary"
-        icon={Check}
-        loading={isSubmitting}
-        onPress={() => { void handleSubmit(submit)(); }}
-        style={{ marginBottom: SPACING.md }}
-      />
-
-      {onCancel && <AppButton title="Hủy" variant="outline" onPress={onCancel} />}
+      {/* Khi đủ rộng, đặt hai thao tác cùng hàng để không phải cuộn thêm khi sửa. */}
+      <View style={{ flexDirection: onCancel && responsive.useTwoColumnRow ? "row" : "column", gap: SPACING.sm }}>
+        <AppButton
+          title={submitError ? "Thử lại" : submitLabel}
+          variant="primary"
+          icon={Check}
+          loading={isSubmitting}
+          onPress={() => { void handleSubmit(submit)(); }}
+          style={onCancel && responsive.useTwoColumnRow ? { flex: 1 } : undefined}
+        />
+        {onCancel && <AppButton title="Hủy" variant="outline" onPress={onCancel} />}
+      </View>
     </ScrollView>
   );
 }

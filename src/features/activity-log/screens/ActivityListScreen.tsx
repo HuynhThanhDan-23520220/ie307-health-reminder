@@ -5,6 +5,7 @@ import Clock from "lucide-react-native/icons/clock";
 import Pencil from "lucide-react-native/icons/pencil";
 import Trash2 from "lucide-react-native/icons/trash-2";
 import { COLORS, RADIUS, SPACING, useAppTheme } from "../../../theme";
+import { Meadow } from "../../../components/common/Meadow";
 import { activityRepo, Activity } from "../activityRepo";
 import { formatTime, formatMinutes } from "../../../utils/format";
 
@@ -74,8 +75,14 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
         <View>
           {/* Khi chưa tải được dữ liệu, tránh để người dùng hiểu nhầm là đã ghi 0 phút. */}
           {(!error || items.length > 0) && (
-            <AppCard tone="mint" style={{ flexDirection: "row", alignItems: "center", gap: SPACING.md }}>
-              <View style={{ flex: 1, gap: SPACING.xs }}>
+            <AppCard tone="mint" style={{
+              flexDirection: "row", alignItems: "center", gap: SPACING.md,
+              overflow: "hidden",
+            }}>
+              <View pointerEvents="none" style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 30 }}>
+                <Meadow />
+              </View>
+              <View style={{ flex: 1, gap: SPACING.xs, marginBottom: SPACING.lg }}>
                 <AppText variant="bodySmall" weight="600" color={COLORS.emerald}>
                   Vận động hôm nay
                 </AppText>
@@ -89,7 +96,7 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
               <Image
                 source={require("../../../../assets/brand/icon.png")}
                 accessible={false}
-                style={{ width: 72, height: 72, borderRadius: RADIUS.xl }}
+                style={{ width: 72, height: 72, borderRadius: RADIUS.xl, marginBottom: SPACING.lg }}
               />
             </AppCard>
           )}
@@ -145,9 +152,9 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
               <AppButton
                 title="Xóa"
                 icon={responsive.useTwoColumnRow ? Trash2 : undefined}
-                variant="outline"
+                variant="softDanger"
                 onPress={() => confirmRemove(item)}
-                style={{ flex: 1, paddingHorizontal: SPACING.xs, minHeight: 48, backgroundColor: COLORS.dangerLight, borderColor: "transparent" }}
+                style={{ flex: 1, paddingHorizontal: SPACING.xs, minHeight: 48 }}
               />
             </View>
           </AppCard>

@@ -77,6 +77,10 @@ test('form đăng ký chặn mật khẩu khác nhau và hiển thị yêu cầu
   expect(supabase.auth.signUp).toHaveBeenCalledWith({ email: 'new@example.com', password: 'new-password' });
   expect(screen.getByText(/Yêu cầu đăng ký đã gửi/)).toBeOnTheScreen();
   expect(screen.queryByText('Đã có phiên đăng nhập')).toBeNull();
+  expect(screen.queryByLabelText('Nhập lại mật khẩu')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Quay lại đăng nhập' }));
+  expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeOnTheScreen();
+  expect(screen.getByLabelText('Mật khẩu').props.value).toBe('');
 });
 
 test('mở tab Tài khoản, đọc hồ sơ theo UID và về form đăng nhập khi đăng xuất', async () => {

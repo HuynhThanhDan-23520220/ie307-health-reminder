@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import Clock from 'lucide-react-native/icons/clock';
 import ChevronRight from 'lucide-react-native/icons/chevron-right';
-import Svg, { Path } from 'react-native-svg';
+import { Meadow } from '../../../components/common/Meadow';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { AppButton, AppText } from '../../../components';
 import { COLORS, FONTS, FONT_SIZES, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING, useAppTheme } from '../../../theme';
@@ -241,11 +241,7 @@ export function ReminderTimePicker({ value, onChange, disabled = false }: Picker
         style={({ pressed }) => [styles.trigger, { opacity: disabled ? 0.55 : pressed ? 0.8 : 1 }]}
       >
         <View pointerEvents="none" style={styles.hills}>
-          <Svg width="100%" height="100%" viewBox="0 0 320 36" preserveAspectRatio="none" accessible={false}>
-            <Path d="M0 6 Q43 2 83 22 T172 28 Q256 6 320 24 V36 H0Z" fill="#B4D77E" />
-            <Path d="M0 18 Q26 12 67 36 H0Z M168 36 Q216 19 254 24 Q293 4 320 6 V36Z" fill="#68AB71" />
-            <Path d="M252 36 Q294 15 320 18 V36Z" fill={COLORS.emerald} />
-          </Svg>
+          <Meadow />
         </View>
         <AppText variant="bodySmall" weight="600" color={COLORS.hydration} align="center">
           Giờ địa phương (24 giờ)
@@ -266,10 +262,10 @@ export function ReminderTimePicker({ value, onChange, disabled = false }: Picker
 const styles = StyleSheet.create({
   trigger: {
     backgroundColor: COLORS.hydrationLight, borderRadius: RADIUS.xl, overflow: 'hidden',
-    paddingTop: SPACING.md, paddingBottom: SPACING.xxl, alignItems: 'center',
+    paddingTop: SPACING.md, paddingBottom: SPACING.xxxl, alignItems: 'center',
   },
   // Giữ phần đồi phía dưới để không che giờ khi người dùng tăng cỡ chữ.
-  hills: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 28 },
+  hills: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 34 },
   clockRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.md },
   digits: { fontVariant: ['tabular-nums'] },
   backdrop: {

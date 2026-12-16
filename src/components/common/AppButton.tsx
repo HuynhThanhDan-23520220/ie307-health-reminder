@@ -15,7 +15,7 @@ import { AppText } from './AppText';
 export interface AppButtonProps {
   title: string;
   onPress: () => void;
-  variant?: 'primary' | 'accent' | 'outline' | 'danger' | 'success';
+  variant?: 'primary' | 'accent' | 'outline' | 'danger' | 'softDanger' | 'success';
   loading?: boolean;
   disabled?: boolean;
   icon?: LucideIcon;
@@ -95,6 +95,9 @@ export const AppButton: React.FC<AppButtonProps> = ({
           border: COLORS.border,
           text: COLORS.textPrimary,
         };
+      // Dùng cho thao tác xóa nằm cạnh nút sửa hoặc bật lịch.
+      case 'softDanger':
+        return { bg: COLORS.dangerLight, border: 'transparent', text: COLORS.danger };
       case 'danger':
         return {
           bg: COLORS.danger,

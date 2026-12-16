@@ -242,11 +242,11 @@ export const RemindersScreen: React.FC = () => {
             />
             <AppButton
               title="Xóa"
-              variant="outline"
+              variant="softDanger"
               icon={Trash2}
               onPress={() => onDelete(item)}
               disabled={busy}
-              style={[responsive.useTwoColumnRow && styles.actionButton, styles.deleteButton]}
+              style={responsive.useTwoColumnRow ? styles.actionButton : undefined}
             />
           </View>
         </AppCard>
@@ -300,7 +300,6 @@ const styles = StyleSheet.create({
   formButtons: {
     gap: SPACING.sm,
   },
-  deleteButton: { backgroundColor: COLORS.dangerLight, borderColor: 'transparent' },
   messageText: {
     padding: SPACING.md, borderRadius: RADIUS.md, backgroundColor: COLORS.surfaceMuted,
     marginTop: SPACING.md,

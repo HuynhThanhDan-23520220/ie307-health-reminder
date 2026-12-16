@@ -64,6 +64,8 @@ test('form quên mật khẩu kiểm tra email và chỉ gửi email với redir
     redirectTo: 'littlesteps://auth/reset-password',
   });
   expect(screen.getByRole('header', { name: 'Kiểm tra email' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Gửi lại email' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Quay lại đăng nhập' })).toBeOnTheScreen();
   expect(screen.getByText(/Nếu email này có tài khoản/)).toBeOnTheScreen();
   expect(supabase.auth.updateUser).not.toHaveBeenCalled();
 });
