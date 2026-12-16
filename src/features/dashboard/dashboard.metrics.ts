@@ -9,17 +9,45 @@ dayjs.extend(timezone);
 export type ActivityRow = { occurred_at: string; duration_minutes: number };
 const labels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 
-export function summarizeActivities(rows: ActivityRow[], today: dayjs.Dayjs, zone: string, goal: number | null) {
+function dateFormatter(zone: string) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+  });
+}
+
+function dateKey(formatter: Intl.DateTimeFormat, date: Date) {
+  const parts = formatter.formatToParts(date);
+  return ['year', 'month', 'day'].map(name => parts.find(part => part.type === name)?.value).join('-');
+}
+
+export function dashboardDay(profileZone: string | null | undefined, now = new Date()) {
+  const zone = profileZone?.trim();
+  if (zone) {
+    try {
+      // Tách ngày bằng các thành phần số, tránh đọc ngược chuỗi ngày do điện thoại định dạng.
+      const today = dayjs.utc(dateKey(dateFormatter(zone), now));
+      const tomorrow = today.add(1, 'day').format('YYYY-MM-DD');
+      const end = dayjs.tz(tomorrow + ' 00:00:00', zone).toDate();
+      if (today.isValid() && end.getTime() > now.getTime()) return { today, end, zone };
+    } catch (error) {
+      if (!(error instanceof RangeError || error instanceof TypeError)) throw error;
+    }
+  }
+  // Khi hồ sơ thiếu múi giờ hoặc máy không hỗ trợ, dùng giờ máy cho cả tổng ngày và lịch sử.
+  const today = dayjs(now);
+  return { today, end: today.add(1, 'day').startOf('day').toDate(), zone: undefined };
+}
+
+export function summarizeActivities(rows: ActivityRow[], today: dayjs.Dayjs, zone: string | undefined, goal: number | null) {
   const totals = new Map<string, number>();
   const todayKey = today.format('YYYY-MM-DD');
   let completedSessionsToday = 0;
   // Tái sử dụng bộ định dạng khi tài khoản có nhiều lượt vận động.
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
-  });
+  const formatter = zone ? dateFormatter(zone) : undefined;
   for (const row of rows) {
-    const parts = formatter.formatToParts(new Date(row.occurred_at));
-    const date = ['year', 'month', 'day'].map(name => parts.find(part => part.type === name)?.value).join('-');
+    const instant = new Date(row.occurred_at);
+    if (!Number.isFinite(instant.getTime())) throw new RangeError('Ngày vận động không hợp lệ');
+    const date = formatter ? dateKey(formatter, instant) : dayjs(instant).format('YYYY-MM-DD');
     if (date > todayKey) continue;
     totals.set(date, (totals.get(date) ?? 0) + row.duration_minutes);
     if (date === todayKey) completedSessionsToday++;

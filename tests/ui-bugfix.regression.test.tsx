@@ -545,7 +545,7 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
       },
     ];
 
-    jest.spyOn(Alert, 'alert').mockImplementation((_title, _msg, buttons) => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation((_title, _msg, buttons) => {
       const deleteBtn = buttons?.find((b) => b.text === 'Xóa');
       void deleteBtn?.onPress?.();
     });
@@ -605,6 +605,10 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
     // Sang Nhật ký hôm nay và xóa hết bản ghi test
     await act(() => jest.advanceTimersByTimeAsync(601));
     await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    // Phải xác nhận bỏ bản nháp trước khi chuyển sang danh sách.
+    const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ nội dung');
+    expect(discard?.onPress).toBeDefined();
+    await act(() => { discard?.onPress?.(); });
     expect(await screen.findByText('Vươn vai sáng')).toBeOnTheScreen();
 
     const deleteButtons = screen.getAllByRole('button', { name: 'Xóa' });

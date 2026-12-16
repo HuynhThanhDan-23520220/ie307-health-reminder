@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import { summarizeActivities } from '../src/features/dashboard/dashboard.metrics';
+import { dashboardDay, summarizeActivities } from '../src/features/dashboard/dashboard.metrics';
 import { calculateGoalMetrics } from '../src/features/dashboard/types/dashboard.types';
 
 const zone = 'Asia/Ho_Chi_Minh';
@@ -43,4 +43,35 @@ test('Chủ nhật tính đủ bảy ngày và thứ Hai bắt đầu tuần m�
   expect(summarizeActivities(rows, monday, zone, 30)).toMatchObject({
     daysElapsed: 1, weekMinutes: 30, previousWeekMinutes: 0, currentStreakDays: 3,
   });
+});
+
+test('ngày của hồ sơ không phụ thuộc chuỗi giờ hiển thị trên điện thoại', () => {
+  const localString = jest.spyOn(Date.prototype, 'toLocaleString').mockReturnValue('không thể đọc lại');
+  try {
+    const clock = dashboardDay(' Asia/Ho_Chi_Minh ', new Date('2026-12-15T17:00:00Z'));
+    expect(clock.zone).toBe(zone);
+    expect(clock.today.format('YYYY-MM-DD')).toBe('2026-12-16');
+    expect(clock.end.toISOString()).toBe('2026-12-16T17:00:00.000Z');
+    expect(localString).not.toHaveBeenCalled();
+  } finally {
+    localString.mockRestore();
+  }
+});
+
+test.each([null, ' ', 'GMT+7', 'Invalid/Zone'])('múi giờ %p dùng ngày của máy khi không hợp lệ', value => {
+  const clock = dashboardDay(value, new Date(2026, 11, 16, 10));
+  expect(clock.end).toEqual(new Date(2026, 11, 17));
+  const rows = [new Date(2026, 11, 15, 23, 59), new Date(2026, 11, 16)].map(date => ({
+    occurred_at: date.toISOString(), duration_minutes: 12,
+  }));
+  expect(summarizeActivities(rows, clock.today, clock.zone, 30)).toMatchObject({
+    todayMinutes: 12, completedSessionsToday: 1, weekMinutes: 24,
+  });
+});
+
+test.each([
+  ['2026-03-08T05:00:00Z', '2026-03-09T04:00:00.000Z'],
+  ['2026-11-01T04:00:00Z', '2026-11-02T05:00:00.000Z'],
+])('tính đúng nửa đêm tiếp theo khi đổi giờ mùa hè %s', (start, end) => {
+  expect(dashboardDay('America/New_York', new Date(start)).end.toISOString()).toBe(end);
 });

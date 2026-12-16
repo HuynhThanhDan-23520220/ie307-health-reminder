@@ -61,6 +61,7 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
           {state.status === 'error' && (
             <>
               <AppText>Không tải được tiến độ hôm nay.</AppText>
+              <AppText variant="bodySmall" color={COLORS.textSecondary}>{state.message}</AppText>
               <AppButton title="Thử lại" variant="outline" onPress={retry} />
             </>
           )}

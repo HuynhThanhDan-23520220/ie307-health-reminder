@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { enableScreens } from 'react-native-screens';
 import { AppNavigator } from '../src/app/AppNavigator';
@@ -90,6 +90,12 @@ function mockDashboard(minutes: number[], target: number | null = 30) {
       insert,
       select: () => ({
         eq: () => ({ maybeSingle: async () => ({ data: table === 'profiles' ? profile : goal, error: null }) }),
+        gte: () => ({ lt: () => ({ order: async () => ({
+          data: minutes.map((duration_minutes, index) => ({
+            id: String(index), duration_minutes, occurred_at: new Date().toISOString(), note: null,
+          })),
+          error: null,
+        }) }) }),
         lt: () => ({ order: () => ({ order: () => ({ range }) }) }),
       }),
     } as unknown as ReturnType<typeof supabase.from>;
@@ -128,10 +134,12 @@ test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật
     note: 'Vươn vai',
     request_id: expect.any(String),
   }));
+  // Lưu xong, Nhật ký mở danh sách hôm nay. Quay về Trang chủ để xem tổng mới.
+  expect(await screen.findByText('2 lần ghi')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
   expect(await screen.findByText('25 / 30 phút')).toBeOnTheScreen();
 
-  // A second identical amount is a new navigation event, not a duplicate render.
-  // AppButton intentionally ignores repeated presses within 600 ms.
+  // Bấm lại cùng một phím tắt vẫn phải mở được lượt ghi mới.
   await act(() => jest.advanceTimersByTimeAsync(601));
   await fireEvent.press(screen.getByRole('button', { name: 'Vươn vai 5 phút' }));
   await act(() => jest.advanceTimersByTimeAsync(1000));
@@ -140,6 +148,8 @@ test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật
   await act(() => jest.advanceTimersByTimeAsync(1000));
   expect(insert).toHaveBeenCalledTimes(2);
   expect(insert.mock.calls[1][0].request_id).not.toBe(insert.mock.calls[0][0].request_id);
+  expect(await screen.findByText('3 lần ghi')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
   expect(await screen.findByText('30 / 30 phút')).toBeOnTheScreen();
 });
 
@@ -293,20 +303,40 @@ test('kết quả hoàn thành từ TV4 làm mới dữ liệu, không ghi thêm
   expect(insert).not.toHaveBeenCalled();
 });
 
-test('ghi nhanh đi bộ mở đúng form và hủy vẫn giữ bản nháp Nhật ký', async () => {
+test('rời Nhật ký khi chưa lưu phải hỏi trước, chỉ xóa bản nháp khi xác nhận', async () => {
   const { insert } = mockDashboard([]);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await renderDashboard();
-  await screen.findByText('0 / 30 phút');
   const note = 'Ví dụ: đi bộ quanh công viên';
   await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
   await fireEvent.changeText(await screen.findByPlaceholderText(note), 'Bản nháp');
   await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
-  await fireEvent.press(await screen.findByRole('button', { name: 'Đi bộ 15 phút' }));
-  expect(await screen.findByPlaceholderText(note)).toHaveDisplayValue('Đi bộ');
-  expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('15');
-  await fireEvent.press(screen.getByRole('button', { name: 'Hủy' }));
+  expect(alert.mock.calls[0][0]).toBe('Bạn có vận động chưa lưu');
+  expect(alert.mock.calls[0][2]).toContainEqual({ text: 'Tiếp tục ghi', style: 'cancel' });
+  expect(screen.getByPlaceholderText(note)).toHaveDisplayValue('Bản nháp');
+
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  const discard = alert.mock.calls[1][2]?.find(button => button.text === 'Bỏ nội dung');
+  expect(discard?.onPress).toBeDefined();
+  await act(() => { discard?.onPress?.(); });
+  expect(await screen.findByText('0 / 30 phút')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
-  expect(await screen.findByPlaceholderText(note)).toHaveDisplayValue('Bản nháp');
+  expect(await screen.findByPlaceholderText(note)).toHaveDisplayValue('');
+  expect(insert).not.toHaveBeenCalled();
+});
+
+test('ghi nhanh đi bộ mở lại đúng dữ liệu sau khi chuyển sang danh sách', async () => {
+  const { insert } = mockDashboard([]);
+  await renderDashboard();
+  for (let i = 0; i < 2; i++) {
+    await act(() => jest.advanceTimersByTimeAsync(601));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Đi bộ 15 phút' }));
+    expect(await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Đi bộ');
+    expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('15');
+    await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    expect(await screen.findByText(/Hôm nay bạn chưa ghi vận động nào/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  }
   expect(insert).not.toHaveBeenCalled();
 });
 
@@ -426,6 +456,32 @@ test('tải tiếp khi máy chủ trả về ít bản ghi hơn số lượt th�
   expect(await screen.findByText('30 / 30 phút')).toBeOnTheScreen();
   expect(range).toHaveBeenCalledTimes(2);
   expect(screen.getByText('2 lượt')).toBeOnTheScreen();
+});
+
+test.each([
+  ['profiles', 'Không đọc được hồ sơ.'],
+  ['goals', 'Không đọc được mục tiêu vận động.'],
+  ['activities', 'Không đọc được Nhật ký vận động.'],
+])('báo đúng lỗi đọc %s, không lộ chi tiết và tải lại được', async (source, message) => {
+  mockDashboard([12]);
+  const from = jest.mocked(supabase.from);
+  const original = from.getMockImplementation()!;
+  const failure = { data: null, error: { message: 'chi tiết riêng tư' } };
+  from.mockImplementation(table => {
+    if (table !== source) return original(table);
+    return {
+      select: () => ({
+        eq: () => ({ maybeSingle: async () => failure }),
+        lt: () => ({ order: () => ({ order: () => ({ range: async () => failure }) }) }),
+      }),
+    } as unknown as ReturnType<typeof supabase.from>;
+  });
+  await renderDashboard();
+  expect(await screen.findByText(message)).toBeOnTheScreen();
+  expect(screen.queryByText(/chi tiết riêng tư|0 \/ 30 phút/)).toBeNull();
+  from.mockImplementation(original);
+  await fireEvent.press(screen.getByRole('button', { name: 'Thử lại' }));
+  expect(await screen.findByText('12 / 30 phút')).toBeOnTheScreen();
 });
 
 test('lỗi tải nhật ký cho phép thử lại và lấy tổng từ các bản ghi', async () => {
