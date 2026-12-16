@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
+import * as Linking from 'expo-linking';
+import { clearAuthCallbackUrl, getEmailConfirmationRedirectUrl, matchesAuthCallback } from '../services/password-recovery';
 import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
 import { Meadow } from '../../../components/common/Meadow';
 import { supabase } from '../../../services/supabase';
@@ -12,12 +14,10 @@ import { useAuth } from '../hooks/useAuth';
 import { toAuthOperationError } from '../services/auth.service';
 
 const RESET_SENT = 'Nếu email này có tài khoản, bạn sẽ nhận được liên kết đặt lại mật khẩu. Hãy kiểm tra cả thư rác và mở liên kết trên cùng thiết bị hoặc trình duyệt này.';
-const SIGNUP_SENT = 'Yêu cầu đăng ký đã gửi. Kiểm tra email xác nhận trước khi đăng nhập.';
-const SIGNED_UP = 'Đăng ký thành công.';
 
 function Feedback({ message }: { message?: string }) {
   if (!message) return null;
-  const success = [RESET_SENT, SIGNUP_SENT, SIGNED_UP].includes(message);
+  const success = message === RESET_SENT;
   return (
     <AppText
       accessibilityLiveRegion="polite"
@@ -217,6 +217,32 @@ function AuthTestForm() {
   const [message, setMessage] = useState('');
   const busy = isInitializing || isSigningIn || isSigningUp || isSigningOut || isSendingPasswordReset;
 
+  const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
+
+  useEffect(() => {
+    if (user) return;
+    let active = true;
+    const handleConfirmation = (value: string | null) => {
+      if (!active || !value || !matchesAuthCallback(value, getEmailConfirmationRedirectUrl())) return;
+      const url = new URL(value);
+      const failed = url.searchParams.has('error') || new URLSearchParams(url.hash.slice(1)).has('error');
+      // Liên kết xác nhận chỉ đưa người dùng về màn hình đăng nhập, không tự tạo phiên.
+      clearAuthCallbackUrl(value);
+      setAwaitingConfirmation(false);
+      setIsRegistering(false);
+      setIsForgotPassword(false);
+      setPassword('');
+      setConfirmPassword('');
+      setMessage(failed ? 'Liên kết xác nhận không hợp lệ hoặc đã hết hạn.' : '');
+    };
+    const subscription = Linking.addEventListener('url', ({ url }) => handleConfirmation(url));
+    void Linking.getInitialURL().then(handleConfirmation).catch(() => {});
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [user]);
+
   async function submit() {
     setMessage('');
     clearError();
@@ -236,7 +262,7 @@ function AuthTestForm() {
     try {
       if (isRegistering) {
         const result = await signUp(email, password);
-        setMessage(result.requiresEmailConfirmation ? SIGNUP_SENT : SIGNED_UP);
+        setAwaitingConfirmation(result.requiresEmailConfirmation);
       } else {
         await signIn(email, password);
       }
@@ -245,6 +271,27 @@ function AuthTestForm() {
     } catch (submitError) {
       setMessage(toAuthOperationError(submitError).message);
     }
+  }
+
+  if (awaitingConfirmation && !user) {
+    return (
+      <ScreenContainer>
+        <AuthIllustration mode="email" />
+        <View style={styles.form}>
+          <AppText variant="heading" weight="bold" accessibilityRole="header">Xác nhận email</AppText>
+          <AppCard tone="mint" style={styles.confirmation}>
+            <AppText accessibilityLiveRegion="polite" selectable>
+              {`Vui lòng kiểm tra hộp thư của ${email.trim()} và bấm vào liên kết xác nhận trước khi đăng nhập.`}
+            </AppText>
+          </AppCard>
+          <AppButton title="Đến đăng nhập" onPress={() => {
+            setAwaitingConfirmation(false);
+            setIsRegistering(false);
+            setEmail(email.trim());
+          }} />
+        </View>
+      </ScreenContainer>
+    );
   }
 
   async function logout() {
@@ -285,7 +332,7 @@ function AuthTestForm() {
     );
   }
 
-  const checkEmail = message === RESET_SENT || message === SIGNUP_SENT;
+  const checkEmail = message === RESET_SENT;
   return (
     <ScreenContainer>
       <AuthIllustration mode={checkEmail ? 'email' : isForgotPassword ? 'forgot' : undefined} />
@@ -303,54 +350,49 @@ function AuthTestForm() {
           </AppText>
         )}
         {isInitializing && <AppText variant="bodySmall" color={COLORS.textSecondary}>Đang kiểm tra phiên…</AppText>}
-        {/* Sau khi đăng ký, giữ đường quay lại đăng nhập và tránh gửi lại biểu mẫu đã xóa mật khẩu. */}
-        {message !== SIGNUP_SENT && (
-          <>
-            <AuthField
-              accessibilityLabel="Email"
-              placeholder="ban@example.com"
-              value={email}
-              onChangeText={setEmail}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              editable={!busy}
-            />
-            {!isForgotPassword && (
-              <AuthField
-                key={isRegistering ? 'register' : 'login'}
-                accessibilityLabel="Mật khẩu"
-                placeholder="••••••••"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={!busy}
-              />
-            )}
-            {isRegistering && (
-              <AuthField
-                accessibilityLabel="Nhập lại mật khẩu"
-                placeholder="••••••••"
-                value={confirmPassword}
-                onChangeText={setConfirmPassword}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={!busy}
-              />
-            )}
-            {!checkEmail && <Feedback message={message || error?.message} />}
-            <AppButton
-              title={message === RESET_SENT ? 'Gửi lại email' : isForgotPassword ? 'Gửi email đặt lại mật khẩu' : isRegistering ? 'Đăng ký' : 'Đăng nhập'}
-              variant={checkEmail ? 'outline' : 'primary'}
-              debounceMs={0}
-              disabled={busy}
-              onPress={() => { void submit(); }}
-            />
-          </>
+        <AuthField
+          accessibilityLabel="Email"
+          placeholder="ban@example.com"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          editable={!busy}
+        />
+        {!isForgotPassword && (
+          <AuthField
+            key={isRegistering ? 'register' : 'login'}
+            accessibilityLabel="Mật khẩu"
+            placeholder="••••••••"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!busy}
+          />
         )}
+        {isRegistering && (
+          <AuthField
+            accessibilityLabel="Nhập lại mật khẩu"
+            placeholder="••••••••"
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!busy}
+          />
+        )}
+        {!checkEmail && <Feedback message={message || error?.message} />}
+        <AppButton
+          title={message === RESET_SENT ? 'Gửi lại email' : isForgotPassword ? 'Gửi email đặt lại mật khẩu' : isRegistering ? 'Đăng ký' : 'Đăng nhập'}
+          variant={checkEmail ? 'outline' : 'primary'}
+          debounceMs={0}
+          disabled={busy}
+          onPress={() => { void submit(); }}
+        />
         {!isRegistering && !isForgotPassword && (
           <AppButton
             title="Quên mật khẩu?"
@@ -392,6 +434,7 @@ function AuthTestForm() {
 
 const styles = StyleSheet.create({
   section: { gap: SPACING.md },
+  confirmation: { marginBottom: 0 },
   form: { gap: SPACING.md, paddingTop: SPACING.lg, paddingBottom: SPACING.xl },
   profile: { overflow: 'hidden', gap: SPACING.sm },
   // Để email dài xuống dòng mà vẫn nằm phía trên phần đồi sáng.

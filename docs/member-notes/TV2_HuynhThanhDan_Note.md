@@ -21,7 +21,7 @@
 | Validation và lỗi form | Bài 06, mục 6.2–6.4 | Kiểm tra dữ liệu bắt buộc, định dạng email đăng ký/khôi phục và hai mật khẩu khớp nhau; ánh xạ lỗi tiếng Việt. Form hiện dùng `useState`, chưa dùng React Hook Form/Zod. |
 | Vòng đời xác thực và phiên | Bài 06, mục 6.5–6.7 | Khôi phục phiên, nhận sự kiện Auth, giao SDK quản lý token/refresh; chặn thao tác đồng thời và kết quả khôi phục cũ. |
 | Phân biệt xác thực và phân quyền | Bài 06, mục 6.1 và 6.6 | Supabase Auth xác thực tài khoản; database dùng GRANT và RLS theo UID để giới hạn thao tác và dữ liệu từng người. |
-| Callback khôi phục mật khẩu | Bài 04 — Navigation; bài 06 về PKCE và deep link | Dùng PKCE, kiểm tra callback URL và đổi code lấy phiên. Chỉ mở form đặt mật khẩu sau sự kiện `PASSWORD_RECOVERY`. Hiện mới cấu hình và thử thành công trên Web. |
+| Callback khôi phục mật khẩu | Bài 04 — Navigation; bài 06 về PKCE và deep link | Dùng PKCE, kiểm tra callback URL và đổi code lấy phiên. Chỉ mở form đặt mật khẩu sau sự kiện `PASSWORD_RECOVERY`. Callback của APK dùng scheme `littlesteps`. |
 | Kiểm thử lỗi và trạng thái phiên | Bài 06, mục 6.12 | Có test mock cho thao tác đồng thời, khôi phục trả muộn, logout lỗi mạng và recovery; tách kết quả này khỏi kiểm thử Cloud/thiết bị thật. |
 
 ## 3. Các Thư viện & Cấu hình đã thực hiện
@@ -62,10 +62,17 @@
 - OpenAPI **0.3.0** mô tả **16 thao tác trên 7 đường dẫn**, gồm đăng ký và sửa/xóa hoạt động. Các endpoint recovery mới chưa được bổ sung vào bản hợp đồng này.
 - Báo cáo đã lưu SQL cấu trúc/trigger và phần quyền UPDATE/DELETE hoạt động; chưa có đầy đủ lệnh GRANT/CREATE POLICY để dựng lại cả bốn bảng từ đầu.
 
-### 3.4. Lưu ý bắt buộc: quên mật khẩu hiện chỉ dùng được trên Web
+### 3.4. Cấu hình email và callback của LittleSteps
 
-- Đã có code gửi email, nhận callback và đặt mật khẩu mới; có code tiếp nhận link trên mobile nhưng chưa đủ cấu hình để coi app build đã hỗ trợ.
-- Trước khi dùng trên app build, cần thêm `littlesteps://auth/reset-password` vào Redirect URLs của Supabase, đối chiếu scheme trong bản cài, rồi thử mở email quay lại app trên thiết bị thật.
+Theo cấu hình TV2 đã cập nhật ngày 16/12/2026, project đã bật **Confirm email**. Người dùng mới phải xác nhận quyền truy cập hộp thư trước lần đăng nhập đầu tiên. Kiểm tra định dạng khi nhập chỉ phát hiện lỗi cú pháp. Hộp thư tạm vẫn có thể xác nhận nếu nhận được thư.
+
+| Luồng | APK Android | Web chạy ở cổng 8081 |
+|---|---|---|
+| Xác nhận đăng ký | `littlesteps://auth/confirm-email` | `http://localhost:8081/auth/confirm-email` |
+| Quên mật khẩu | `littlesteps://auth/reset-password` | `http://localhost:8081/auth/reset-password` |
+
+Ảnh cấu hình đã có hai callback APK và callback Web cho quên mật khẩu. Khi kiểm thử đăng ký trên Web, cần thêm callback Web tương ứng vào **Authentication → URL Configuration → Redirect URLs**. Dịch vụ gửi thư mặc định của Supabase giới hạn địa chỉ nhận trong team project. Để gửi cho người dùng ngoài team, cấu hình custom SMTP. [Tài liệu SMTP của Supabase](https://supabase.com/docs/guides/auth/auth-smtp)
+
 - Với PKCE, mở link trong cùng app/thiết bị hoặc browser profile đã gửi yêu cầu. Link hết hạn/đã dùng hoặc mất code verifier thì yêu cầu email mới.
 - Sau khi đổi code thành công trên Web, app dọn query/fragment bằng `history.replaceState` mà không reload; Android/iOS bỏ qua bước này.
 - Form recovery chưa khôi phục trạng thái riêng sau khi reload/đóng app ở giữa luồng; nên hoàn tất trong lần mở link đó.
@@ -82,13 +89,15 @@ AuthTestScreen → useAuth() → AuthProvider → auth.service.ts
 ```
 
 - **Khởi động:** Provider đăng ký sự kiện và lấy phiên đã lưu. Kết quả khôi phục cũ không được ghi đè một sự kiện Auth mới.
-- **Đăng ký:** form kiểm tra mật khẩu nhập lại; service kiểm tra email rồi gọi Auth. Trigger tạo `profiles` theo UID. Khi chưa có session, form hướng dẫn xác nhận email.
+- **Gửi đăng ký.** Form kiểm tra hai mật khẩu khớp nhau. `auth.service.ts` gọi `signUp()` với `options.emailRedirectTo` lấy từ `getEmailConfirmationRedirectUrl()`. Trigger tạo hồ sơ theo UID. Khi Supabase yêu cầu xác nhận, kết quả chưa có session và app hiển thị màn **Xác nhận email** cùng địa chỉ cần kiểm tra.
+- **Nút Đến đăng nhập trong app** mở form đăng nhập, giữ email và xóa mật khẩu. Nếu đăng nhập trước khi xác nhận, lỗi `email_not_confirmed` được hiển thị bằng tiếng Việt.
+- **Liên kết trong email** đi qua Supabase để xác nhận rồi quay về `auth/confirm-email`. `AuthTestScreen` xử lý cả khi mở app từ đầu và khi app đang chạy, hiển thị form đăng nhập. Người dùng nhập đúng mật khẩu để vào Trang chủ. Callback `auth/reset-password` có luồng riêng ở mục 4.2.
 - **Đăng nhập:** service trim email, giữ nguyên mật khẩu, gọi `signInWithPassword()`. Provider nhận phiên qua sự kiện SDK.
 - **Đọc hồ sơ thử:** `ProfileTest` gọi client để lấy `user_id,display_name,time_zone,created_at`, lọc theo UID. Server tiếp tục kiểm tra GRANT/RLS.
 - **Làm mới phiên:** SDK dùng refresh token; Provider nhận session mới qua sự kiện. App mobile phối hợp auto refresh với `AppState`.
 - **Đăng xuất/đổi tài khoản:** SDK kết thúc phiên local; Context cập nhật. Form được tạo lại theo UID để bỏ nhập liệu/kết quả cũ. Dọn cache nghiệp vụ và lịch thông báo toàn app còn cần phối hợp TV3/TV4.
 
-### 4.2. Quên mật khẩu trên Web
+### 4.2. Quên mật khẩu trên Web và APK
 
 ```text
 Quên mật khẩu → nhập email → resetPasswordForEmail(email, redirectTo)
@@ -115,11 +124,22 @@ Gửi email chưa làm thay đổi mật khẩu. Mật khẩu được Supabase 
 | :--- | :--- |
 | Cấu hình database và Postman | Theo `baocao.md`, người thực hiện xác nhận kiểm tra mục 6.1 tốt; ngày 15/11 xác nhận POST activities bỏ `user_id` lưu được và quyền/policy UPDATE/DELETE hoạt động đúng. Chưa có raw request/response riêng cho từng ca của đợt này. |
 | Quên mật khẩu trên localhost | Người thực hiện đã xác nhận gửi email, mở link và đổi mật khẩu thành công trên Web. |
-| Kiểm tra mã gần nhất | TypeScript đạt; 4 bộ với 16 bài kiểm thử tự động đạt. Auth/SDK được mock nên không chứng minh cấu hình Cloud hoặc mobile thật. |
-| Quên mật khẩu trên app build | **Chưa dùng được với cấu hình hiện tại: Supabase mới được thêm URL Web.** Chưa nghiệm thu callback Android/iOS. |
+| Kiểm tra mã ngày 16/12/2026 | TypeScript đạt. Jest đạt 85/85 test trong 11 bộ toàn repo, gồm đăng ký, callback và recovery. Lint các file auth đã sửa đạt. Lint toàn repo còn lỗi ở `ActivityLogScreen.tsx:57`. |
+| Quên mật khẩu trên app build | TV2 đã thêm callback Android và báo luồng hoạt động. Chưa có biên bản test iOS. |
 | Bản ghép toàn nhóm | Cần kiểm tra luồng Auth → lịch nhắc → ghi/sửa/xóa hoạt động → tổng phút, cùng logout/đổi tài khoản và thông báo cũ. |
 
 Bằng chứng cần bổ sung: method/path, payload, HTTP status, response đã che token, dữ liệu trước/sau, ảnh và bước tái hiện. Ưu tiên truy cập chéo A/B, dữ liệu sai, gửi lặp, refresh, logout lỗi mạng và hành vi trên thiết bị thật.
+
+### 4.5. Kiểm thử đăng ký trên bản mới
+
+Dùng APK có thay đổi ngày 16/12 hoặc chạy Web đúng origin đã khai báo. Các ca dưới đây là kịch bản nghiệm thu thủ công, chưa ghi nhận kết quả trên APK mới.
+
+| Thao tác | Kết quả mong đợi |
+|---|---|
+| Đăng ký bằng email mới có thể nhận thư | Màn Xác nhận email hiện đúng địa chỉ và nút Đến đăng nhập. |
+| Bấm Đến đăng nhập rồi nhập đúng mật khẩu trước khi xác nhận | Email được điền sẵn, trường mật khẩu ban đầu trống. Supabase yêu cầu xác nhận email. |
+| Bấm liên kết mới trong thư khi app đang mở; lặp lại với app đã đóng và tài khoản mới khác | App mở form đăng nhập. Chỉ sau khi nhập đúng thông tin mới vào Trang chủ. |
+| Gửi yêu cầu quên mật khẩu từ APK rồi mở email trên cùng điện thoại | Form đặt mật khẩu mới mở đúng. Đổi xong có thể đăng nhập bằng mật khẩu mới. |
 
 ## 5. Nhật ký Lỗi gặp phải & Cách khắc phục
 
@@ -129,6 +149,6 @@ Bằng chứng cần bổ sung: method/path, payload, HTTP status, response đã
 | 2 | Lỗi bộ lọc Data API `PGRST100` đã ghi nhận trong tài liệu quy trình | Có tab/khoảng trắng trước `eq.` | Sửa thành `user_id=eq.<uid>` hoặc bộ lọc ID tương ứng, không có ký tự thừa. | Chưa đính kèm. |
 | 3 | Truy vấn trả `[]` dễ bị hiểu là lỗi hoặc thao tác thành công | Chưa có dữ liệu, ID không tồn tại hoặc dòng bị RLS lọc | Kiểm tra số dòng trả về; không báo đã sửa/xóa khi không có dòng. Đây là quy tắc xử lý cần giữ khi tích hợp. | Chưa đính kèm. |
 | 4 | URL Web vẫn giữ `auth/reset-password?code=...` sau recovery | Đổi giao diện theo Context không tự thay địa chỉ trình duyệt | Đã bổ sung dọn query/fragment sau khi đổi code lấy phiên thành công; không reload và chỉ chạy trên Web. Chưa ghi nhận kiểm thử thủ công lại sau thay đổi. | Chưa đính kèm. |
-| 5 | App build hiện chưa dùng được quên mật khẩu | Supabase Cloud mới thêm Redirect URL Web; callback mobile chưa được cấu hình và nghiệm thu | Cần thêm callback `littlesteps://auth/reset-password`, đối chiếu bản cài và thử lại trên điện thoại. **Chưa đánh dấu đã khắc phục.** | Chưa đính kèm. |
+| 5 | Link khôi phục trên điện thoại từng mở localhost | Cấu hình ban đầu dùng callback Web | TV2 đã thêm callback LittleSteps, cài bản APK tương ứng và báo luồng hoạt động. | Theo xác nhận TV2. |
 
 **Nguồn bàn giao:** [baocao.md](../../../note/baocao.md) · [QuyTrinh.md](../../../note/QuyTrinh.md) · [QuenMatKhau.md](../../../note/QuenMatKhau.md) · [OpenAPI](../api/openapi.yaml) · [INTEGRATION.md](../api/INTEGRATION.md).

@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import * as Linking from 'expo-linking';
 import App from '../App';
 import { supabase } from '../src/services/supabase';
 
 jest.mock('expo-linking', () => ({
-  createURL: jest.fn(() => 'littlesteps://auth/reset-password'),
+  createURL: jest.fn((path: string) => 'littlesteps://' + path),
   getInitialURL: jest.fn(async () => null),
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
@@ -74,13 +75,42 @@ test('form đăng ký chặn mật khẩu khác nhau và hiển thị yêu cầu
 
   await fireEvent.changeText(screen.getByLabelText('Nhập lại mật khẩu'), 'new-password');
   await act(async () => { await fireEvent.press(screen.getByRole('button', { name: 'Đăng ký' })); });
-  expect(supabase.auth.signUp).toHaveBeenCalledWith({ email: 'new@example.com', password: 'new-password' });
-  expect(screen.getByText(/Yêu cầu đăng ký đã gửi/)).toBeOnTheScreen();
+  expect(supabase.auth.signUp).toHaveBeenCalledWith({ email: 'new@example.com', password: 'new-password', options: { emailRedirectTo: 'littlesteps://auth/confirm-email' } });
+  expect(screen.getByText(/kiểm tra hộp thư của new@example.com/)).toBeOnTheScreen();
   expect(screen.queryByText('Đã có phiên đăng nhập')).toBeNull();
+  expect(screen.getByRole('header', { name: 'Xác nhận email' })).toBeOnTheScreen();
   expect(screen.queryByLabelText('Nhập lại mật khẩu')).toBeNull();
-  await fireEvent.press(screen.getByRole('button', { name: 'Quay lại đăng nhập' }));
-  expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeOnTheScreen();
+  expect(screen.queryByLabelText('Mật khẩu')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Đến đăng nhập' }));
+  expect(screen.getByLabelText('Email').props.value).toBe('new@example.com');
   expect(screen.getByLabelText('Mật khẩu').props.value).toBe('');
+  expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeOnTheScreen();
+});
+
+test('link xác nhận mở lại form đăng nhập mà không tự đăng nhập', async () => {
+  await render(<App />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Tạo tài khoản' }));
+  await act(async () => {
+    for (const [, handle] of jest.mocked(Linking.addEventListener).mock.calls) {
+      handle({ url: 'littlesteps://auth/confirm-email?code=example' });
+    }
+  });
+  expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeOnTheScreen();
+  expect(screen.queryByLabelText('Mật khẩu mới')).toBeNull();
+  expect(supabase.auth.signInWithPassword).not.toHaveBeenCalled();
+});
+
+test('mở ứng dụng từ liên kết xác nhận hết hạn chỉ báo lỗi ở màn hình đăng nhập', async () => {
+  jest.mocked(Linking.getInitialURL).mockResolvedValue('littlesteps://auth/confirm-email#error=access_denied');
+  try {
+    await render(<App />);
+    expect(await screen.findByText('Liên kết xác nhận không hợp lệ hoặc đã hết hạn.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Mật khẩu mới')).toBeNull();
+    expect(supabase.auth.signInWithPassword).not.toHaveBeenCalled();
+  } finally {
+    jest.mocked(Linking.getInitialURL).mockResolvedValue(null);
+  }
 });
 
 test('mở tab Tài khoản, đọc hồ sơ theo UID và về form đăng nhập khi đăng xuất', async () => {
