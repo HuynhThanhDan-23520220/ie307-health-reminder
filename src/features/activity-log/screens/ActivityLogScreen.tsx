@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, View } from "react-native";
 import { AppText, AppButton, ScreenContainer } from "../../../components";
-import { SPACING } from "../../../theme";
+import { COLORS, RADIUS, SPACING } from "../../../theme";
 import { MainTabScreenProps } from "../../../app/navigation.types";
 import AddActivityScreen from "./AddActivityScreen";
 import EditActivityScreen from "./EditActivityScreen";
@@ -57,8 +57,17 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     if (prefillMinutes !== undefined) setTab("add");
   }, [prefillMinutes, route.params?.activityType, route.params?.quickEntryId]);
 
+  // Chừa đủ chỗ để nhãn dài có thể xuống dòng khi người dùng tăng cỡ chữ.
+  const tabStyle = (active: boolean) => ({
+    flex: 1,
+    paddingHorizontal: SPACING.xs,
+    borderRadius: RADIUS.md,
+    borderColor: "transparent",
+    backgroundColor: active ? COLORS.primary : "transparent",
+  });
+
   return (
-    <ScreenContainer scrollable={false}>
+    <ScreenContainer scrollable={false} contentContainerStyle={{ flex: 1, minHeight: 0 }}>
       {editing ? (
         <View style={{ flex: 1 }}>
           <AppText
@@ -82,18 +91,21 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
         </View>
       ) : (
         <View style={{ flex: 1 }}>
-          <View style={{ flexDirection: "row", gap: SPACING.sm, marginBottom: SPACING.lg }}>
+          <View style={{
+            flexDirection: "row", padding: SPACING.xs, marginBottom: SPACING.md,
+            backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.xl,
+          }}>
             <AppButton
               title="Ghi vận động"
               variant={tab === "add" ? "primary" : "outline"}
               onPress={() => setTab("add")}
-              style={{ flex: 1 }}
+              style={tabStyle(tab === "add")}
             />
             <AppButton
               title="Nhật ký hôm nay"
               variant={tab === "list" ? "primary" : "outline"}
               onPress={showActivityList}
-              style={{ flex: 1 }}
+              style={tabStyle(tab === "list")}
             />
           </View>
 

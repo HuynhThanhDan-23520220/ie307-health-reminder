@@ -3,7 +3,12 @@ import { View, TextInput, Pressable, ScrollView, Keyboard, Platform, type TextIn
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AppCard, AppText, AppButton } from "../../../components";
-import { COLORS, SPACING, RADIUS } from "../../../theme";
+import Timer from "lucide-react-native/icons/timer";
+import CalendarDays from "lucide-react-native/icons/calendar-days";
+import PencilLine from "lucide-react-native/icons/pencil-line";
+import Check from "lucide-react-native/icons/check";
+import type { LucideIcon } from "lucide-react-native";
+import { COLORS, SPACING, RADIUS, FONTS, useAppTheme } from "../../../theme";
 import { activitySchema, ActivityInput } from "../activitySchema";
 
 const DURATION_CHIPS = [10, 15, 30];
@@ -16,6 +21,15 @@ type Props = {
   onCancel?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
 };
+
+function FieldHeading({ icon: Icon, title }: { icon: LucideIcon; title: string }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.sm }}>
+      <Icon size={21} color={COLORS.primary} accessible={false} />
+      <AppText variant="subtitle" weight="bold" style={{ flexShrink: 1 }}>{title}</AppText>
+    </View>
+  );
+}
 
 function Chip({
   label,
@@ -35,14 +49,14 @@ function Chip({
       accessibilityState={{ selected: !!selected }}
       style={{
         minHeight: 48,
-        ...(minWidth !== undefined ? { minWidth } : {}),
+        ...(minWidth !== undefined ? { minWidth } : { flexGrow: 1 }),
         maxWidth: "100%",
         paddingVertical: SPACING.sm,
-        paddingHorizontal: SPACING.lg,
+        paddingHorizontal: minWidth ? SPACING.lg : SPACING.sm,
         justifyContent: "center",
         borderRadius: RADIUS.full,
         borderWidth: 1,
-        borderColor: selected ? COLORS.primary : COLORS.border,
+        borderColor: selected ? COLORS.primary : COLORS.divider,
         backgroundColor: selected ? COLORS.primary : COLORS.surface,
       }}
     >
@@ -66,7 +80,7 @@ function RoundButton({ label, a11y, onPress }: { label: string; a11y: string; on
       accessibilityLabel={a11y}
       style={{
         width: 52, height: 52, borderRadius: 26,
-        borderWidth: 1, borderColor: COLORS.border,
+        borderWidth: 1, borderColor: COLORS.divider,
         backgroundColor: COLORS.surface,
         alignItems: "center", justifyContent: "center",
       }}
@@ -90,6 +104,7 @@ function DateTimeField({ value, onChange, focusField }: {
   onChange: (d: Date) => void;
   focusField: (input: TextInputInstance | null) => () => void;
 }) {
+  const { responsive, fontsLoaded } = useAppTheme();
   const toFields = (v: Date) => ({
     d: pad2(v.getDate()), mo: pad2(v.getMonth() + 1), y: String(v.getFullYear()),
     h: pad2(v.getHours()), mi: pad2(v.getMinutes()),
@@ -108,11 +123,15 @@ function DateTimeField({ value, onChange, focusField }: {
   };
 
   const valid = parseFields(f) !== null;
+  // Cho ô nhập co theo hàng, tránh để trình duyệt lấy chiều rộng mặc định của input.
   const box = {
+    minWidth: 0, width: 0,
     borderWidth: 1.5, borderColor: valid ? COLORS.border : COLORS.danger,
     borderRadius: RADIUS.md, backgroundColor: COLORS.surface,
-    fontSize: 28, fontWeight: "700", color: COLORS.textPrimary,
-    textAlign: "center", minHeight: 56,
+    fontSize: responsive.isSmallScreen ? 20 : 24, paddingHorizontal: 0,
+    ...(fontsLoaded ? { fontFamily: FONTS.clock } : { fontWeight: "700" as const }),
+    color: COLORS.textPrimary,
+    textAlign: "center", minHeight: 50,
   } as const;
 
   return (
@@ -120,14 +139,14 @@ function DateTimeField({ value, onChange, focusField }: {
       <AppText variant="bodySmall" color={COLORS.textSecondary} align="center">
         Ngày / Tháng / Năm
       </AppText>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.sm }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.xs }}>
         <TextInput ref={dayInput} style={[box, { flex: 1 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
           value={f.d} onChangeText={update("d", 2)} onFocus={() => focusField(dayInput.current)()} accessibilityLabel="Ngày" />
         <AppText variant="title" weight="bold">/</AppText>
         <TextInput ref={monthInput} style={[box, { flex: 1 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
           value={f.mo} onChangeText={update("mo", 2)} onFocus={() => focusField(monthInput.current)()} accessibilityLabel="Tháng" />
         <AppText variant="title" weight="bold">/</AppText>
-        <TextInput ref={yearInput} style={[box, { flex: 1.6 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
+        <TextInput ref={yearInput} style={[box, { flex: 1.8 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
           value={f.y} onChangeText={update("y", 4)} onFocus={() => focusField(yearInput.current)()} accessibilityLabel="Năm" />
       </View>
 
@@ -135,10 +154,10 @@ function DateTimeField({ value, onChange, focusField }: {
         Giờ : Phút (24 giờ)
       </AppText>
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.sm, justifyContent: "center" }}>
-        <TextInput ref={hourInput} style={[box, { width: 90 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
+        <TextInput ref={hourInput} style={[box, { flex: 1, maxWidth: 100 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
           value={f.h} onChangeText={update("h", 2)} onFocus={() => focusField(hourInput.current)()} accessibilityLabel="Giờ" />
         <AppText variant="title" weight="bold">:</AppText>
-        <TextInput ref={minuteInput} style={[box, { width: 90 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
+        <TextInput ref={minuteInput} style={[box, { flex: 1, maxWidth: 100 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
           value={f.mi} onChangeText={update("mi", 2)} onFocus={() => focusField(minuteInput.current)()} accessibilityLabel="Phút" />
       </View>
 
@@ -164,6 +183,7 @@ function DateTimeField({ value, onChange, focusField }: {
 }
 
 export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel, onDirtyChange }: Props) {
+  const { responsive, fontsLoaded } = useAppTheme();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const durationInput = useRef<TextInputInstance>(null);
@@ -231,8 +251,8 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
       scrollsChildToFocus={Platform.OS === "android"}
     >
       {/* Thời lượng */}
-      <AppCard style={{ gap: SPACING.md }}>
-        <AppText variant="subtitle" weight="bold">Bạn vận động bao lâu?</AppText>
+      <AppCard tone="mint" padding={SPACING.lg} style={{ gap: SPACING.md }}>
+        <FieldHeading icon={Timer} title="Bạn vận động bao lâu?" />
         <Controller
           control={control}
           name="durationMinutes"
@@ -242,7 +262,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
               <View style={{ gap: SPACING.md }}>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                   <RoundButton label="−" a11y="Giảm 5 phút" onPress={() => onChange(Math.max(1, num - 5))} />
-                  <View style={{ alignItems: "center", flexShrink: 1 }}>
+                  <View style={{ alignItems: "center", flex: 1 }}>
                     <TextInput
                       ref={durationInput}
                       keyboardType="number-pad"
@@ -251,7 +271,12 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
                       onChangeText={(t) => onChange(t === "" ? NaN : Number(t.replace(/[^0-9]/g, "")))}
                       onFocus={() => focusField(durationInput.current)()}
                       accessibilityLabel="Thời lượng vận động, đơn vị phút"
-                      style={{ fontSize: 44, fontWeight: "800", color: COLORS.textPrimary, textAlign: "center", minWidth: 100 }}
+                      style={{
+                        // Số phút có thể lên tới bốn chữ số trên màn hình nhỏ.
+                        fontSize: num >= 1000 ? (responsive.isSmallScreen ? 28 : 34) : 44,
+                        ...(fontsLoaded ? { fontFamily: FONTS.clock } : { fontWeight: "800" }),
+                        color: COLORS.primary, textAlign: "center", width: "100%", padding: 0,
+                      }}
                     />
                     <AppText color={COLORS.textSecondary}>phút</AppText>
                   </View>
@@ -270,8 +295,8 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
       </AppCard>
 
       {/* Thời điểm */}
-      <AppCard style={{ gap: SPACING.md }}>
-        <AppText variant="subtitle" weight="bold">Bạn vận động lúc nào?</AppText>
+      <AppCard tone="plain" padding={SPACING.lg} style={{ gap: SPACING.md }}>
+        <FieldHeading icon={CalendarDays} title="Bạn vận động lúc nào?" />
         <Controller
           control={control}
           name="occurredAt"
@@ -283,8 +308,8 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
       </AppCard>
 
       {/* Ghi chú */}
-      <AppCard style={{ gap: SPACING.md }}>
-        <AppText variant="subtitle" weight="bold">Ghi chú (không bắt buộc)</AppText>
+      <AppCard tone="sky" padding={SPACING.lg} style={{ gap: SPACING.md }}>
+        <FieldHeading icon={PencilLine} title="Ghi chú (không bắt buộc)" />
         <Controller
           control={control}
           name="note"
@@ -319,6 +344,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
       <AppButton
         title={submitError ? "Thử lại" : submitLabel}
         variant="primary"
+        icon={Check}
         loading={isSubmitting}
         onPress={() => { void handleSubmit(submit)(); }}
         style={{ marginBottom: SPACING.md }}
