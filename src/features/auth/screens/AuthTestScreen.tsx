@@ -1,13 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
-import { AppButton, AppCard, AppInput, AppText, ScreenContainer } from '../../../components';
+import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
+import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
 import { supabase } from '../../../services/supabase';
-import { COLORS, SPACING } from '../../../theme';
+import { COLORS, RADIUS, SPACING } from '../../../theme';
+import LogOut from 'lucide-react-native/icons/log-out';
+import UserRound from 'lucide-react-native/icons/user-round';
+import { AuthField } from '../components/AuthField';
+import { AuthIllustration } from '../components/AuthIllustration';
 import { useAuth } from '../hooks/useAuth';
 import { toAuthOperationError } from '../services/auth.service';
 
-function ProfileTest({ userId }: { userId: string }) {
-  const [result, setResult] = useState('Chưa đọc hồ sơ.');
+const RESET_SENT = 'Nếu email này có tài khoản, bạn sẽ nhận được liên kết đặt lại mật khẩu. Hãy kiểm tra cả thư rác và mở liên kết trên cùng thiết bị hoặc trình duyệt này.';
+const SIGNUP_SENT = 'Yêu cầu đăng ký đã gửi. Kiểm tra email xác nhận trước khi đăng nhập.';
+const SIGNED_UP = 'Đăng ký thành công.';
+
+function Feedback({ message }: { message?: string }) {
+  if (!message) return null;
+  const success = [RESET_SENT, SIGNUP_SENT, SIGNED_UP].includes(message);
+  return (
+    <AppText
+      accessibilityLiveRegion="polite"
+      variant="bodySmall"
+      color={success ? COLORS.primary : COLORS.danger}
+      style={[styles.feedback, { backgroundColor: success ? COLORS.primaryLight : COLORS.dangerLight }]}
+    >
+      {message}
+    </AppText>
+  );
+}
+
+type ProfileView = { display_name: string | null; time_zone: string | null };
+
+function ProfileCard({ userId }: { userId: string }) {
+  const [result, setResult] = useState<ProfileView | string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const mounted = useRef(false);
   const pending = useRef(false);
@@ -21,17 +46,17 @@ function ProfileTest({ userId }: { userId: string }) {
     if (pending.current) return;
     pending.current = true;
     setIsLoading(true);
-    setResult('Đang đọc hồ sơ từ Supabase…');
+    setResult(null);
     try {
       const { data, error } = await supabase.from('profiles')
         .select('user_id,display_name,time_zone,created_at')
         .eq('user_id', userId);
       if (error) throw new Error(`${error.code}: ${error.message}`);
       if (mounted.current) {
-        setResult(data.length ? JSON.stringify(data, null, 2) : 'Không có hồ sơ được trả về. Kiểm tra trigger, quyền SELECT và RLS.');
+        setResult(data[0] ?? 'Chưa tìm thấy hồ sơ của bạn.');
       }
-    } catch (error) {
-      if (mounted.current) setResult(error instanceof Error ? error.message : 'Không đọc được hồ sơ.');
+    } catch {
+      if (mounted.current) setResult('Không đọc được hồ sơ. Vui lòng thử lại.');
     } finally {
       pending.current = false;
       if (mounted.current) setIsLoading(false);
@@ -39,33 +64,55 @@ function ProfileTest({ userId }: { userId: string }) {
   }
 
   return (
-    <View style={styles.section}>
+    <AppCard style={styles.section}>
+      <AppText variant="subtitle" weight="bold" accessibilityRole="header">Thông tin cá nhân</AppText>
+      <View accessibilityLiveRegion="polite">
+        {isLoading ? (
+          <AppText>Đang đọc hồ sơ…</AppText>
+        ) : typeof result === 'string' ? (
+          <Feedback message={result} />
+        ) : result ? (
+          <View style={styles.section}>
+            <View>
+              <AppText variant="bodySmall" color={COLORS.textMuted}>Tên hiển thị</AppText>
+              <AppText selectable weight="600">{result.display_name || 'Chưa đặt tên'}</AppText>
+            </View>
+            <View>
+              <AppText variant="bodySmall" color={COLORS.textMuted}>Múi giờ</AppText>
+              <AppText selectable weight="600">{result.time_zone || 'Chưa thiết lập'}</AppText>
+            </View>
+          </View>
+        ) : (
+          <AppText color={COLORS.textSecondary}>Đọc hồ sơ để xem tên hiển thị và múi giờ của bạn.</AppText>
+        )}
+      </View>
       <AppButton
         title="Đọc hồ sơ"
-        variant="outline"
+        icon={UserRound}
+        variant="accent"
         debounceMs={0}
         disabled={isLoading}
         onPress={() => { void readProfile(); }}
       />
-      <Text selectable accessibilityLiveRegion="polite" style={styles.resultText}>{result}</Text>
-    </View>
+    </AppCard>
   );
 }
 
-// thành viên 2
 export function AuthTestScreen() {
   const { user, passwordRecovery, isHandlingRecoveryLink } = useAuth();
   if (isHandlingRecoveryLink) {
     return (
       <ScreenContainer>
-        <AppCard>
-          <AppText>Đang xác minh liên kết khôi phục…</AppText>
+        <AuthIllustration mode="reset" />
+        <AppCard style={styles.section}>
+          <ActivityIndicator color={COLORS.primary} />
+          <AppText align="center">Đang xác minh liên kết khôi phục…</AppText>
         </AppCard>
       </ScreenContainer>
     );
   }
   if (passwordRecovery !== 'none') return <PasswordRecoveryForm key={user?.id} />;
-  // Remount the form on account changes to discard old credentials and query results.
+  // Khi chuyển tài khoản, tạo lại biểu mẫu để xóa mật khẩu và hồ sơ cũ.
   return <AuthTestForm key={user?.id ?? 'signed-out'} />;
 }
 
@@ -103,58 +150,57 @@ function PasswordRecoveryForm() {
 
   return (
     <ScreenContainer>
-      <AppCard>
-        <View style={styles.section}>
-          <AppText variant="title" weight="bold">Đặt lại mật khẩu</AppText>
-          <AppText variant="bodySmall" color={COLORS.textSecondary}>Email: {user?.email}</AppText>
-          {passwordRecovery === 'complete' ? (
-            <AppText color={COLORS.success} weight="600">
-              Đã đổi mật khẩu thành công. Hãy quay lại đăng nhập bằng mật khẩu mới.
-            </AppText>
-          ) : (
-            <>
-              <AppInput
-                accessibilityLabel="Mật khẩu mới"
-                placeholder="Mật khẩu mới"
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="new-password"
-                value={password}
-                onChangeText={setPassword}
-                editable={!busy}
-              />
-              <AppInput
-                accessibilityLabel="Nhập lại mật khẩu mới"
-                placeholder="Nhập lại mật khẩu mới"
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="new-password"
-                value={confirmation}
-                onChangeText={setConfirmation}
-                editable={!busy}
-              />
-              <AppButton
-                title="Lưu mật khẩu mới"
-                variant="primary"
-                debounceMs={0}
-                disabled={busy}
-                onPress={() => { void save(); }}
-              />
-            </>
-          )}
-          <AppButton
-            title={passwordRecovery === 'complete' ? 'Quay lại đăng nhập' : 'Hủy và đăng xuất'}
-            variant="outline"
-            debounceMs={0}
-            disabled={busy}
-            onPress={() => { void leave(); }}
-          />
-          {busy && <AppText variant="bodySmall" color={COLORS.textSecondary}>Đang gửi yêu cầu…</AppText>}
-          <Text accessibilityLiveRegion="polite" style={styles.feedbackText}>{message || error?.message || ''}</Text>
-        </View>
-      </AppCard>
+      <AuthIllustration mode="reset" />
+      <View style={styles.form}>
+        <AppText accessibilityRole="header" variant="heading" weight="bold">Đặt lại mật khẩu</AppText>
+        <AppText variant="bodySmall" color={COLORS.textSecondary}>Email: {user?.email}</AppText>
+        {passwordRecovery === 'complete' ? (
+          <AppText color={COLORS.success} weight="600">
+            Đã đổi mật khẩu thành công. Hãy quay lại đăng nhập bằng mật khẩu mới.
+          </AppText>
+        ) : (
+          <>
+            <AuthField
+              accessibilityLabel="Mật khẩu mới"
+              placeholder="••••••••"
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="new-password"
+              value={password}
+              onChangeText={setPassword}
+              editable={!busy}
+            />
+            <AuthField
+              accessibilityLabel="Nhập lại mật khẩu mới"
+              placeholder="••••••••"
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="new-password"
+              value={confirmation}
+              onChangeText={setConfirmation}
+              editable={!busy}
+            />
+            <AppButton
+              title="Lưu mật khẩu mới"
+              variant="primary"
+              debounceMs={0}
+              disabled={busy}
+              onPress={() => { void save(); }}
+            />
+          </>
+        )}
+        <AppButton
+          title={passwordRecovery === 'complete' ? 'Quay lại đăng nhập' : 'Hủy và đăng xuất'}
+          variant="outline"
+          debounceMs={0}
+          disabled={busy}
+          onPress={() => { void leave(); }}
+        />
+        {busy && <AppText variant="bodySmall" color={COLORS.textSecondary}>Đang gửi yêu cầu…</AppText>}
+        <Feedback message={message || error?.message} />
+      </View>
     </ScreenContainer>
   );
 }
@@ -176,7 +222,7 @@ function AuthTestForm() {
     if (isForgotPassword) {
       try {
         await requestPasswordReset(email);
-        setMessage('Nếu email này có tài khoản, bạn sẽ nhận được liên kết đặt lại mật khẩu. Hãy kiểm tra cả thư rác và mở liên kết trên cùng thiết bị hoặc trình duyệt này.');
+        setMessage(RESET_SENT);
       } catch (resetError) {
         setMessage(toAuthOperationError(resetError).message);
       }
@@ -189,9 +235,7 @@ function AuthTestForm() {
     try {
       if (isRegistering) {
         const result = await signUp(email, password);
-        setMessage(result.requiresEmailConfirmation
-          ? 'Yêu cầu đăng ký đã gửi. Kiểm tra email xác nhận trước khi đăng nhập. Đối chiếu tài khoản trong Supabase Dashboard.'
-          : 'Đăng ký đã trả về phiên đăng nhập.');
+        setMessage(result.requiresEmailConfirmation ? SIGNUP_SENT : SIGNED_UP);
       } else {
         await signIn(email, password);
       }
@@ -211,131 +255,138 @@ function AuthTestForm() {
     }
   }
 
+  if (user) {
+    return (
+      <ScreenContainer>
+        <AppCard backgroundColor={COLORS.primary} borderColor="transparent" style={styles.section}>
+          <Image source={require('../../../../assets/brand/icon.png')} style={styles.avatar} accessible={false} />
+          <AppText accessibilityRole="header" variant="title" weight="bold" color={COLORS.textOnPrimary}>
+            Tài khoản của bạn
+          </AppText>
+          <AppText selectable color={COLORS.textOnPrimary}>{user.email || 'Chưa có email'}</AppText>
+        </AppCard>
+        <ProfileCard userId={user.id} />
+        <AppButton
+          title="Đăng xuất"
+          icon={LogOut}
+          style={styles.logout}
+          variant="outline"
+          debounceMs={0}
+          disabled={busy}
+          onPress={() => { void logout(); }}
+        />
+        {isSigningOut && <AppText>Đang gửi yêu cầu…</AppText>}
+        <Feedback message={message || error?.message} />
+      </ScreenContainer>
+    );
+  }
+
+  const checkEmail = message === RESET_SENT || message === SIGNUP_SENT;
   return (
     <ScreenContainer>
-      <AppCard>
-        <View style={styles.section}>
-          <Image
-            source={require('../../../../assets/brand/wordmark.png')}
-            accessible
-            accessibilityLabel="LittleSteps"
-            resizeMode="contain"
-            style={styles.logo}
-          />
-          <AppText variant="title" weight="bold">
-            {user ? 'Đã có phiên đăng nhập' : isForgotPassword ? 'Khôi phục mật khẩu' : isRegistering ? 'Đăng ký' : 'Đăng nhập'}
+      <AuthIllustration mode={checkEmail ? 'email' : isForgotPassword ? 'forgot' : undefined} />
+      <View style={styles.form}>
+        <AppText variant="heading" weight="bold" accessibilityRole="header">
+          {checkEmail ? 'Kiểm tra email' : isForgotPassword ? 'Khôi phục mật khẩu' : isRegistering ? 'Đăng ký' : 'Chào mừng trở lại'}
+        </AppText>
+        {checkEmail ? (
+          <Feedback message={message} />
+        ) : (
+          <AppText variant="bodySmall" color={COLORS.textSecondary}>
+            {isForgotPassword ? 'Nhập email đã đăng ký để nhận liên kết đặt lại mật khẩu.'
+              : isRegistering ? 'Tạo tài khoản để theo dõi những lần vận động mỗi ngày.'
+              : 'Đăng nhập để xem nhật ký và lịch nhắc của bạn.'}
           </AppText>
-          {isInitializing && <AppText variant="bodySmall" color={COLORS.textSecondary}>Đang kiểm tra phiên…</AppText>}
-          {user ? (
-            <>
-              <Text selectable style={styles.metaText}>Email: {user.email ?? '(không có email)'}</Text>
-              <Text selectable style={styles.metaText}>UID: {user.id}</Text>
-              <ProfileTest userId={user.id} />
-              <AppButton
-                title="Đăng xuất"
-                variant="danger"
-                debounceMs={0}
-                disabled={busy}
-                onPress={() => { void logout(); }}
-              />
-            </>
-          ) : (
-            <>
-              <AppInput
-                accessibilityLabel="Email"
-                placeholder="Email"
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                editable={!busy}
-              />
-              {!isForgotPassword && (
-                <AppInput
-                  accessibilityLabel="Mật khẩu"
-                  placeholder="Mật khẩu"
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  editable={!busy}
-                />
-              )}
-              {isRegistering && (
-                <AppInput
-                  accessibilityLabel="Nhập lại mật khẩu"
-                  placeholder="Nhập lại mật khẩu"
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  secureTextEntry
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  editable={!busy}
-                />
-              )}
-              <AppButton
-                title={isForgotPassword ? 'Gửi email đặt lại mật khẩu' : isRegistering ? 'Đăng ký' : 'Đăng nhập'}
-                variant="primary"
-                debounceMs={0}
-                disabled={busy}
-                onPress={() => { void submit(); }}
-              />
-              {!isRegistering && !isForgotPassword && (
-                <AppButton
-                  title="Quên mật khẩu?"
-                  variant="outline"
-                  debounceMs={0}
-                  disabled={busy}
-                  onPress={() => {
-                    setIsForgotPassword(true);
-                    clearError();
-                    setMessage('');
-                    setPassword('');
-                    setConfirmPassword('');
-                  }}
-                />
-              )}
-              <AppButton
-                title={isRegistering || isForgotPassword ? 'Quay lại đăng nhập' : 'Tạo tài khoản'}
-                variant="outline"
-                debounceMs={0}
-                disabled={busy}
-                onPress={() => {
-                  setIsRegistering(isForgotPassword ? false : !isRegistering);
-                  setIsForgotPassword(false);
-                  clearError();
-                  setMessage('');
-                  setPassword('');
-                  setConfirmPassword('');
-                }}
-              />
-            </>
-          )}
-          {(isSigningIn || isSigningUp || isSigningOut || isSendingPasswordReset) && (
-            <AppText variant="bodySmall" color={COLORS.textSecondary}>Đang gửi yêu cầu…</AppText>
-          )}
-          <Text accessibilityLiveRegion="polite" style={styles.feedbackText}>{message || error?.message || ''}</Text>
-        </View>
-      </AppCard>
+        )}
+        {isInitializing && <AppText variant="bodySmall" color={COLORS.textSecondary}>Đang kiểm tra phiên…</AppText>}
+        <AuthField
+          accessibilityLabel="Email"
+          placeholder="ban@example.com"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          editable={!busy}
+        />
+        {!isForgotPassword && (
+          <AuthField
+            key={isRegistering ? 'register' : 'login'}
+            accessibilityLabel="Mật khẩu"
+            placeholder="••••••••"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!busy}
+          />
+        )}
+        {isRegistering && (
+          <AuthField
+            accessibilityLabel="Nhập lại mật khẩu"
+            placeholder="••••••••"
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!busy}
+          />
+        )}
+        {!checkEmail && <Feedback message={message || error?.message} />}
+        <AppButton
+          title={isForgotPassword ? 'Gửi email đặt lại mật khẩu' : isRegistering ? 'Đăng ký' : 'Đăng nhập'}
+          variant="primary"
+          debounceMs={0}
+          disabled={busy}
+          onPress={() => { void submit(); }}
+        />
+        {!isRegistering && !isForgotPassword && (
+          <AppButton
+            title="Quên mật khẩu?"
+            style={styles.forgot}
+            variant="outline"
+            debounceMs={0}
+            disabled={busy}
+            onPress={() => {
+              setIsForgotPassword(true);
+              clearError();
+              setMessage('');
+              setPassword('');
+              setConfirmPassword('');
+            }}
+          />
+        )}
+        <AppButton
+          title={isRegistering || isForgotPassword ? 'Quay lại đăng nhập' : 'Tạo tài khoản'}
+          style={styles.secondary}
+          variant="outline"
+          debounceMs={0}
+          disabled={busy}
+          onPress={() => {
+            setIsRegistering(isForgotPassword ? false : !isRegistering);
+            setIsForgotPassword(false);
+            clearError();
+            setMessage('');
+            setPassword('');
+            setConfirmPassword('');
+          }}
+        />
+        {(isSigningIn || isSigningUp || isSendingPasswordReset) && (
+          <AppText variant="bodySmall" color={COLORS.textSecondary}>Đang gửi yêu cầu…</AppText>
+        )}
+      </View>
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
   section: { gap: SPACING.md },
-  logo: { width: 192, maxWidth: '100%', aspectRatio: 3, alignSelf: 'center' },
-  metaText: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-  },
-  resultText: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-  },
-  feedbackText: {
-    color: COLORS.danger,
-    fontSize: 14,
-  },
+  form: { gap: SPACING.md, paddingTop: SPACING.lg, paddingBottom: SPACING.xl },
+  avatar: { width: 64, height: 64, borderRadius: RADIUS.xl },
+  logout: { backgroundColor: COLORS.accentLight, borderColor: 'transparent' },
+  feedback: { padding: SPACING.md, borderRadius: RADIUS.md },
+  secondary: { backgroundColor: COLORS.primaryLight, borderColor: 'transparent' },
+  forgot: { backgroundColor: 'transparent', borderColor: 'transparent', minHeight: 48 },
 });

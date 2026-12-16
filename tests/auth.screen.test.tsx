@@ -45,6 +45,22 @@ test('App mở form đăng nhập LittleSteps và gửi đăng nhập bằng d�
   expect(supabase.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'test@example.com', password: 'password' });
 });
 
+test('mỗi ô mật khẩu được ẩn riêng và trở về mặc định khi chuyển biểu mẫu', async () => {
+  await render(<App />);
+  const password = () => screen.getByLabelText('Mật khẩu');
+  expect(password().props.secureTextEntry).toBe(true);
+  await fireEvent.changeText(password(), 'test-password');
+  await fireEvent.press(screen.getByRole('button', { name: 'Hiện mật khẩu' }));
+  expect(password().props.secureTextEntry).toBe(false);
+  await fireEvent.press(screen.getByRole('button', { name: 'Tạo tài khoản' }));
+  expect(password().props.value).toBe('');
+  expect(password().props.secureTextEntry).toBe(true);
+  await fireEvent.press(screen.getByRole('button', { name: 'Hiện mật khẩu' }));
+  expect(screen.getByLabelText('Nhập lại mật khẩu').props.secureTextEntry).toBe(true);
+  await fireEvent.press(screen.getByRole('button', { name: 'Ẩn mật khẩu' }));
+  expect(password().props.secureTextEntry).toBe(true);
+});
+
 test('form đăng ký chặn mật khẩu khác nhau và hiển thị yêu cầu xác nhận email', async () => {
   jest.mocked(supabase.auth.signUp).mockResolvedValue({ data: { user: null, session: null }, error: null });
   await render(<App />);
@@ -68,7 +84,7 @@ test('mở tab Tài khoản, đọc hồ sơ theo UID và về form đăng nhậ
   jest.mocked(supabase.auth.getSession).mockResolvedValue({
     data: { session: { access_token: 'test-access', refresh_token: 'test-refresh', token_type: 'bearer', expires_in: 3600, user } }, error: null,
   });
-  const eq = jest.fn().mockResolvedValue({ data: [{ user_id: user.id, display_name: 'Hồ sơ thử' }], error: null });
+  const eq = jest.fn().mockResolvedValue({ data: [{ user_id: user.id, display_name: 'Hồ sơ thử', time_zone: 'Asia/Ho_Chi_Minh' }], error: null });
   const select = jest.fn(() => ({ eq }));
   (supabase.from as jest.Mock).mockReturnValue({ select });
   jest.mocked(supabase.auth.signOut).mockImplementation(async () => {
@@ -81,7 +97,9 @@ test('mở tab Tài khoản, đọc hồ sơ theo UID và về form đăng nhậ
   await fireEvent.press(await screen.findByRole('button', { name: 'Đọc hồ sơ' }));
   expect(supabase.from).toHaveBeenCalledWith('profiles');
   expect(eq).toHaveBeenCalledWith('user_id', user.id);
-  expect(await screen.findByText(/Hồ sơ thử/)).toBeOnTheScreen();
+  expect(await screen.findByText('Hồ sơ thử')).toBeOnTheScreen();
+  expect(screen.getByText('Asia/Ho_Chi_Minh')).toBeOnTheScreen();
+  expect(screen.queryByText(/profile-test-user/)).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Đăng xuất' }));
   expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
   expect(screen.queryByText(/Hồ sơ thử/)).toBeNull();

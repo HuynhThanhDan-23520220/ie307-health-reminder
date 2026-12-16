@@ -63,6 +63,7 @@ test('form quên mật khẩu kiểm tra email và chỉ gửi email với redir
   expect(supabase.auth.resetPasswordForEmail).toHaveBeenCalledWith('test@example.com', {
     redirectTo: 'littlesteps://auth/reset-password',
   });
+  expect(screen.getByRole('header', { name: 'Kiểm tra email' })).toBeOnTheScreen();
   expect(screen.getByText(/Nếu email này có tài khoản/)).toBeOnTheScreen();
   expect(supabase.auth.updateUser).not.toHaveBeenCalled();
 });
