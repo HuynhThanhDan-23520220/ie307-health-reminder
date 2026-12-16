@@ -1,11 +1,11 @@
-import React, { useRef } from 'react';
-import { Alert, Image, StyleSheet, useWindowDimensions, View } from 'react-native';
+import React, { useCallback, useMemo, useRef } from 'react';
+import { Alert, Image, Linking, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import House from 'lucide-react-native/icons/house';
 import BookOpen from 'lucide-react-native/icons/book-open';
 import Bell from 'lucide-react-native/icons/bell';
 import UserRound from 'lucide-react-native/icons/user-round';
-import { NavigationContainer } from '@react-navigation/native';
+import { getStateFromPath, NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { AppText } from '../components';
 import { HomeScreen } from '../features/dashboard/screens/HomeScreen';
@@ -55,8 +55,46 @@ export const AppNavigator: React.FC = () => {
   const discardUnsavedActivity = useRef<() => void>(() => {});
   useNotificationEvents(); // [TV4] nghe sự kiện thông báo & mở đúng màn hình
 
+  const confirmDiscard = useCallback((proceed: () => void) => {
+    Alert.alert(
+      'Bạn có vận động chưa lưu',
+      'Bạn có muốn bỏ nội dung đang ghi để mở màn hình mới không?',
+      [
+        { text: 'Tiếp tục ghi', style: 'cancel' },
+        {
+          text: 'Bỏ nội dung',
+          style: 'destructive',
+          onPress: () => {
+            hasUnsavedActivity.current = false;
+            discardUnsavedActivity.current();
+            proceed();
+          },
+        },
+      ],
+    );
+  }, []);
+
+  const linking = useMemo(() => ({
+    ...appLinkingConfig,
+    subscribe(listener: (url: string) => void) {
+      // Chạm thông báo không phát sự kiện tabPress. Hỏi trước khi thay form đang ghi.
+      const subscription = Linking.addEventListener('url', ({ url }) => {
+        if (hasUnsavedActivity.current) {
+          const prefix = appLinkingConfig.prefixes.find(value => url.startsWith(value));
+          const state = prefix && getStateFromPath(url.slice(prefix.length), appLinkingConfig.config);
+          if (state && state.routes[0]?.name === 'ActivityLogTab') {
+            confirmDiscard(() => listener(url));
+            return;
+          }
+        }
+        listener(url);
+      });
+      return () => subscription.remove();
+    },
+  }), [confirmDiscard]);
+
   return (
-    <NavigationContainer linking={appLinkingConfig}>
+    <NavigationContainer linking={linking}>
       <ActivityEditingContext.Provider value={(editing, discard) => {
         hasUnsavedActivity.current = editing;
         if (discard) discardUnsavedActivity.current = discard;
@@ -68,22 +106,7 @@ export const AppNavigator: React.FC = () => {
               if (!hasUnsavedActivity.current || route.name === 'ActivityLogTab') return;
 
               event.preventDefault();
-              Alert.alert(
-                'Bạn có vận động chưa lưu',
-                'Rời tab này sẽ bỏ nội dung chưa lưu. Bạn muốn tiếp tục không?',
-                [
-                  { text: 'Tiếp tục ghi', style: 'cancel' },
-                  {
-                    text: 'Bỏ nội dung',
-                    style: 'destructive',
-                    onPress: () => {
-                      hasUnsavedActivity.current = false;
-                      discardUnsavedActivity.current();
-                      navigation.navigate(route.name as never);
-                    },
-                  },
-                ],
-              );
+              confirmDiscard(() => navigation.navigate(route.name as never));
             },
           })}
           screenOptions={({ route }) => ({

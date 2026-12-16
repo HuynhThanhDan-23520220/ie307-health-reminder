@@ -1,7 +1,8 @@
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Alert, AppState } from 'react-native';
+import * as ExpoLinking from 'expo-linking';
+import { Alert, AppState, Linking, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { enableScreens } from 'react-native-screens';
 import { AppNavigator } from '../src/app/AppNavigator';
@@ -15,7 +16,11 @@ enableScreens(false);
 // Jest has no native Expo manifest; keep navigation real and stub only its URL origin.
 jest.mock('expo-linking', () => ({
   ...jest.requireActual('expo-linking'),
-  createURL: (path: string) => `littlesteps://${path.replace(/^\//, '')}`,
+  createURL: (path: string, options?: { queryParams?: Record<string, string> }) => {
+    const query = new URLSearchParams(options?.queryParams).toString();
+    return `littlesteps://${path.replace(/^\//, '')}${query ? '?' + query : ''}`;
+  },
+  openURL: jest.fn(async () => true),
   getInitialURL: jest.fn(async () => null),
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
@@ -540,4 +545,140 @@ test('đổi tài khoản thì tải lại tiến độ theo UID mới', async (
   });
   expect(await screen.findByText('0 / 30 phút')).toBeOnTheScreen();
   expect(screen.queryByText('21 / 30 phút')).toBeNull();
+});
+
+test.each([0, 21, 34, 48])('vùng an toàn dưới %i vẫn giữ đủ chỗ cho bốn tab', async bottom => {
+  mockDashboard([]);
+  await render(
+    <SafeAreaProvider initialMetrics={{
+      frame: { x: 0, y: 0, width: 375, height: 812 },
+      insets: { top: 44, bottom, left: 0, right: 0 },
+    }}>
+      <LayoutProvider>
+        <AuthProvider><AppNavigator /></AuthProvider>
+      </LayoutProvider>
+    </SafeAreaProvider>,
+  );
+  const tabs = screen.getAllByRole('button', { name: /, tab/ });
+  expect(tabs).toHaveLength(4);
+  let list = tabs[0].parent;
+  while (list && list.props.role !== 'tablist') list = list.parent;
+  expect(list?.parent).toBeDefined();
+  const bar = StyleSheet.flatten(list?.parent?.props.style);
+  expect(bar.paddingBottom).toBeGreaterThanOrEqual(bottom);
+  expect(bar.height - bar.paddingBottom - bar.paddingTop - bar.borderTopWidth).toBeGreaterThanOrEqual(48);
+});
+
+test('đồng hồ vẫn chạy khi lưu ghi nhanh thất bại rồi thử lại', async () => {
+  const { insert } = mockDashboard([7]);
+  insert.mockRejectedValueOnce(new Error('Mất kết nối'));
+  await renderDashboard();
+  await pressTimer('Bắt đầu phiên');
+  await fireEvent.press(screen.getByRole('button', { name: 'Đi bộ 15 phút' }));
+  const note = await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên');
+  await fireEvent.changeText(note, 'Đi bộ quanh sân');
+  await advanceSeconds(10);
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu vận động' }));
+  expect(await screen.findByText(/Chưa lưu được: Mất kết nối/)).toBeOnTheScreen();
+  expect(note).toHaveDisplayValue('Đi bộ quanh sân');
+  await advanceSeconds(1);
+  await fireEvent.press(screen.getByRole('button', { name: 'Thử lại' }));
+  expect(await screen.findByText('2 lần ghi')).toBeOnTheScreen();
+  expect(insert).toHaveBeenCalledTimes(2);
+  expect(insert.mock.calls[1][0]).toEqual(insert.mock.calls[0][0]);
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  expect(await screen.findByText('22 / 30 phút')).toBeOnTheScreen();
+  expect(screen.getByText('00:00:11')).toBeOnTheScreen();
+});
+
+test('phiên nghỉ đang chạy được cách ly khi đổi tài khoản', async () => {
+  const { insert } = mockDashboard([]);
+  await renderDashboard();
+  await pressTimer('Bắt đầu phiên');
+  await pressTimer('Đứng nghỉ 5 phút');
+  await advanceSeconds(40);
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Thiếu phiên đăng nhập kiểm thử');
+  const authChange = jest.mocked(supabase.auth.onAuthStateChange).mock.calls[0][0];
+  await act(async () => {
+    await authChange('SIGNED_IN', { ...session, user: { ...session.user, id: 'tv1-other' } });
+  });
+  expect(await screen.findByRole('button', { name: 'Bắt đầu phiên' })).toBeOnTheScreen();
+  await advanceSeconds(20);
+  await act(async () => { await authChange('SIGNED_IN', session); });
+  expect(await screen.findByText('00:04:00')).toBeOnTheScreen();
+  expect(insert).not.toHaveBeenCalled();
+});
+
+function logNotification(url: string): Notifications.NotificationResponse {
+  return {
+    actionIdentifier: Notifications.DEFAULT_ACTION_IDENTIFIER,
+    notification: {
+      date: Date.now(),
+      request: {
+        identifier: 'nhac-ghi',
+        trigger: null,
+        content: {
+          title: 'Ghi vận động', subtitle: null, body: null, categoryIdentifier: null, sound: null,
+          threadIdentifier: null, data: { kind: 'open-log', url },
+        },
+      },
+    },
+  };
+}
+
+test.each(['breakflow', 'littlesteps'])('chạm thông báo %s mở đúng form và không tự lưu', async scheme => {
+  const { insert } = mockDashboard([]);
+  const listen = jest.spyOn(Linking, 'addEventListener');
+  await renderDashboard();
+  const respond = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.calls[0][0];
+  await act(async () => { respond(logNotification(`${scheme}://log?prefillMinutes=15&activityType=walk`)); });
+  const url = jest.mocked(ExpoLinking.openURL).mock.calls[0][0];
+  expect(url).toBe('littlesteps://log?prefillMinutes=15&activityType=walk');
+  // Mô phỏng hệ điều hành chuyển liên kết đã mở về React Navigation.
+  const onUrl = listen.mock.calls.find(([event]) => event === 'url')?.[1];
+  if (!onUrl) throw new Error('Chưa đăng ký nhận liên kết');
+  await act(async () => { onUrl({ url }); });
+  expect(await screen.findByDisplayValue('Đi bộ')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('15');
+  expect(insert).not.toHaveBeenCalled();
+});
+
+test.each(['thêm', 'sửa'])('mở liên kết khi đang %s vận động phải giữ bản nháp chờ xác nhận', async mode => {
+  const { insert } = mockDashboard([8]);
+  const listen = jest.spyOn(Linking, 'addEventListener');
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await renderDashboard();
+  await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
+  if (mode === 'sửa') {
+    await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Sửa' }));
+    expect(await screen.findByText('Sửa vận động')).toBeOnTheScreen();
+  }
+  await fireEvent.changeText(await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên'), 'Bản nháp');
+  const onUrl = listen.mock.calls.find(([event]) => event === 'url')?.[1];
+  if (!onUrl) throw new Error('Chưa đăng ký nhận liên kết');
+  await act(async () => { onUrl({ url: 'littlesteps://log?prefillMinutes=5&activityType=stretch' }); });
+  expect(screen.getByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Bản nháp');
+  expect(alert.mock.calls[0][2]).toContainEqual({ text: 'Tiếp tục ghi', style: 'cancel' });
+  const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ nội dung');
+  expect(discard?.onPress).toBeDefined();
+  await act(() => { discard?.onPress?.(); });
+  expect(await screen.findByDisplayValue('Vươn vai')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('5');
+  expect(insert).not.toHaveBeenCalled();
+});
+
+test('mở app từ thông báo cũ chỉ chuyển liên kết một lần và xóa phản hồi đã xử lý', async () => {
+  const { insert } = mockDashboard([]);
+  jest.mocked(Notifications.getLastNotificationResponse).mockReturnValueOnce(
+    logNotification('breakflow://log?prefillMinutes=5&activityType=stretch'),
+  );
+  await renderDashboard();
+  expect(ExpoLinking.openURL).toHaveBeenCalledWith('littlesteps://log?prefillMinutes=5&activityType=stretch');
+  expect(Notifications.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
+  await screen.unmount();
+  await renderDashboard();
+  expect(ExpoLinking.openURL).toHaveBeenCalledTimes(1);
+  expect(insert).not.toHaveBeenCalled();
 });
