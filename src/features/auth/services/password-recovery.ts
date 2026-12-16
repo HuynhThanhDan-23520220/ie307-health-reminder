@@ -1,7 +1,7 @@
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 
-export function clearPasswordRecoveryUrl(value: string) {
+export function clearAuthCallbackUrl(value: string) {
   if (Platform.OS !== 'web') return;
   // Keep browser-only types local: this project also compiles for React Native.
   const browserWindow = (globalThis as typeof globalThis & {
@@ -25,10 +25,18 @@ export function getPasswordRecoveryRedirectUrl() {
   return Linking.createURL('auth/reset-password');
 }
 
+export function getEmailConfirmationRedirectUrl() {
+  return Linking.createURL('auth/confirm-email');
+}
+
 export function isPasswordRecoveryUrl(value: string) {
+  return matchesAuthCallback(value, getPasswordRecoveryRedirectUrl());
+}
+
+export function matchesAuthCallback(value: string, redirectUrl: string) {
   try {
     const incoming = new URL(value);
-    const expected = new URL(getPasswordRecoveryRedirectUrl());
+    const expected = new URL(redirectUrl);
     return incoming.protocol === expected.protocol
       && incoming.host === expected.host
       && incoming.pathname === expected.pathname

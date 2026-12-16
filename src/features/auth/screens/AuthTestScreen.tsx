@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import * as Linking from 'expo-linking';
+import { clearAuthCallbackUrl, getEmailConfirmationRedirectUrl, matchesAuthCallback } from '../services/password-recovery';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
 import { supabase } from '../../../services/supabase';
@@ -174,6 +176,32 @@ function AuthTestForm() {
   const [message, setMessage] = useState('');
   const busy = isInitializing || isSigningIn || isSigningUp || isSigningOut || isSendingPasswordReset;
 
+  const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
+
+  useEffect(() => {
+    if (user) return;
+    let active = true;
+    const handleConfirmation = (value: string | null) => {
+      if (!active || !value || !matchesAuthCallback(value, getEmailConfirmationRedirectUrl())) return;
+      const url = new URL(value);
+      const failed = url.searchParams.has('error') || new URLSearchParams(url.hash.slice(1)).has('error');
+      // The confirmation link returns to login. Only a password sign-in should start a session here.
+      clearAuthCallbackUrl(value);
+      setAwaitingConfirmation(false);
+      setIsRegistering(false);
+      setIsForgotPassword(false);
+      setPassword('');
+      setConfirmPassword('');
+      setMessage(failed ? 'Liên kết xác nhận không hợp lệ hoặc đã hết hạn.' : '');
+    };
+    const subscription = Linking.addEventListener('url', ({ url }) => handleConfirmation(url));
+    void Linking.getInitialURL().then(handleConfirmation).catch(() => {});
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [user]);
+
   async function submit() {
     setMessage('');
     clearError();
@@ -193,9 +221,7 @@ function AuthTestForm() {
     try {
       if (isRegistering) {
         const result = await signUp(email, password);
-        setMessage(result.requiresEmailConfirmation
-          ? 'Yêu cầu đăng ký đã gửi. Kiểm tra email xác nhận trước khi đăng nhập. Đối chiếu tài khoản trong Supabase Dashboard.'
-          : 'Đăng ký đã trả về phiên đăng nhập.');
+        setAwaitingConfirmation(result.requiresEmailConfirmation);
       } else {
         await signIn(email, password);
       }
@@ -204,6 +230,26 @@ function AuthTestForm() {
     } catch (submitError) {
       setMessage(toAuthOperationError(submitError).message);
     }
+  }
+
+  if (awaitingConfirmation && !user) {
+    return (
+      <ScreenContainer>
+        <AppCard>
+          <View style={styles.section}>
+            <AppText variant="title" weight="bold">Xác nhận email</AppText>
+            <Text accessibilityLiveRegion="polite" style={styles.resultText}>
+              {`Vui lòng kiểm tra hộp thư của ${email.trim()} và bấm vào liên kết xác nhận trước khi đăng nhập.`}
+            </Text>
+            <AppButton title="Đến đăng nhập" onPress={() => {
+              setAwaitingConfirmation(false);
+              setIsRegistering(false);
+              setEmail(email.trim());
+            }} />
+          </View>
+        </AppCard>
+      </ScreenContainer>
+    );
   }
 
   async function logout() {

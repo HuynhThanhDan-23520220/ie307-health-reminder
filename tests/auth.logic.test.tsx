@@ -6,7 +6,7 @@ import { useAuth } from '../src/features/auth/hooks/useAuth';
 import { supabase } from '../src/services/supabase';
 
 jest.mock('expo-linking', () => ({
-  createURL: jest.fn(() => 'littlesteps://auth/reset-password'),
+  createURL: jest.fn((path: string) => 'littlesteps://' + path),
   getInitialURL: jest.fn(async () => null),
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
@@ -116,7 +116,7 @@ test('đăng ký cần xác nhận email chưa tạo phiên đăng nhập', asyn
   await act(async () => {
     await expect(auth.signUp(' new@example.com ', 'new-password')).resolves.toEqual({ requiresEmailConfirmation: true });
   });
-  expect(supabase.auth.signUp).toHaveBeenCalledWith({ email: 'new@example.com', password: 'new-password' });
+  expect(supabase.auth.signUp).toHaveBeenCalledWith({ email: 'new@example.com', password: 'new-password', options: { emailRedirectTo: 'littlesteps://auth/confirm-email' } });
   expect(auth.session).toBeNull();
   expect(auth.isSigningUp).toBe(false);
 });

@@ -1,6 +1,6 @@
 import { isAuthError, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '../../../services/supabase';
-import { clearPasswordRecoveryUrl, getPasswordRecoveryRedirectUrl, isPasswordRecoveryUrl } from './password-recovery';
+import { clearAuthCallbackUrl, getEmailConfirmationRedirectUrl, getPasswordRecoveryRedirectUrl, isPasswordRecoveryUrl } from './password-recovery';
 
 export class AuthOperationError extends Error {
   constructor(
@@ -82,7 +82,11 @@ export async function signUp(email: string, password: string) {
     throw new AuthOperationError('invalid_email', 'Địa chỉ email không hợp lệ.');
   }
 
-  const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim(),
+    password,
+    options: { emailRedirectTo: getEmailConfirmationRedirectUrl() },
+  });
   if (error) throw toAuthOperationError(error);
   return { requiresEmailConfirmation: !data.session };
 }
@@ -119,7 +123,7 @@ export async function acceptPasswordRecoveryLink(value: string) {
   if (!data.session) {
     throw new AuthOperationError('invalid_recovery_link', 'Liên kết không thuộc yêu cầu đặt lại mật khẩu trên thiết bị này.');
   }
-  clearPasswordRecoveryUrl(value);
+  clearAuthCallbackUrl(value);
 }
 
 export async function updatePassword(password: string) {

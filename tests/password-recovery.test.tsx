@@ -6,7 +6,7 @@ import * as authService from '../src/features/auth/services/auth.service';
 import { isPasswordRecoveryUrl } from '../src/features/auth/services/password-recovery';
 
 jest.mock('expo-linking', () => ({
-  createURL: jest.fn(() => 'littlesteps://auth/reset-password'),
+  createURL: jest.fn((path: string) => 'littlesteps://' + path),
   getInitialURL: jest.fn(async () => null),
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
