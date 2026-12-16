@@ -4,7 +4,7 @@
     "icon": "./assets/brand/icon.png",
     "slug": "breakflow-app",
     "version": "1.0.0",
-    "scheme": "breakflow",
+    "scheme": "littlesteps",
     "orientation": "portrait",
     "plugins": [
       "expo-secure-store",
@@ -35,6 +35,12 @@
         "android.permission.SCHEDULE_EXACT_ALARM",
         "android.permission.RECEIVE_BOOT_COMPLETED"
       ]
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "315d3d68-7277-4f17-8a8e-189118585fb5"
+      }
+    },
+    "owner": "huynhthanhdan"
   }
 }

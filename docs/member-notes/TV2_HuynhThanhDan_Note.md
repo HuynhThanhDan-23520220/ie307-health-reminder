@@ -64,10 +64,8 @@
 
 ### 3.4. Lưu ý bắt buộc: quên mật khẩu hiện chỉ dùng được trên Web
 
-> **Người thực hiện hiện chỉ thêm Redirect URL cho Web/localhost trên Supabase Cloud. Luồng quên mật khẩu đã được thử thành công trên Web. App build Android/iOS hiện chưa dùng được tính năng này với cấu hình Cloud đang có.**
-
 - Đã có code gửi email, nhận callback và đặt mật khẩu mới; có code tiếp nhận link trên mobile nhưng chưa đủ cấu hình để coi app build đã hỗ trợ.
-- Trước khi dùng trên app build, cần thêm `breakflow://auth/reset-password` vào Redirect URLs của Supabase, đối chiếu scheme trong bản cài, rồi thử mở email quay lại app trên thiết bị thật.
+- Trước khi dùng trên app build, cần thêm `littlesteps://auth/reset-password` vào Redirect URLs của Supabase, đối chiếu scheme trong bản cài, rồi thử mở email quay lại app trên thiết bị thật.
 - Với PKCE, mở link trong cùng app/thiết bị hoặc browser profile đã gửi yêu cầu. Link hết hạn/đã dùng hoặc mất code verifier thì yêu cầu email mới.
 - Sau khi đổi code thành công trên Web, app dọn query/fragment bằng `history.replaceState` mà không reload; Android/iOS bỏ qua bước này.
 - Form recovery chưa khôi phục trạng thái riêng sau khi reload/đóng app ở giữa luồng; nên hoàn tất trong lần mở link đó.
@@ -131,6 +129,6 @@ Bằng chứng cần bổ sung: method/path, payload, HTTP status, response đã
 | 2 | Lỗi bộ lọc Data API `PGRST100` đã ghi nhận trong tài liệu quy trình | Có tab/khoảng trắng trước `eq.` | Sửa thành `user_id=eq.<uid>` hoặc bộ lọc ID tương ứng, không có ký tự thừa. | Chưa đính kèm. |
 | 3 | Truy vấn trả `[]` dễ bị hiểu là lỗi hoặc thao tác thành công | Chưa có dữ liệu, ID không tồn tại hoặc dòng bị RLS lọc | Kiểm tra số dòng trả về; không báo đã sửa/xóa khi không có dòng. Đây là quy tắc xử lý cần giữ khi tích hợp. | Chưa đính kèm. |
 | 4 | URL Web vẫn giữ `auth/reset-password?code=...` sau recovery | Đổi giao diện theo Context không tự thay địa chỉ trình duyệt | Đã bổ sung dọn query/fragment sau khi đổi code lấy phiên thành công; không reload và chỉ chạy trên Web. Chưa ghi nhận kiểm thử thủ công lại sau thay đổi. | Chưa đính kèm. |
-| 5 | App build hiện chưa dùng được quên mật khẩu | Supabase Cloud mới thêm Redirect URL Web; callback mobile chưa được cấu hình và nghiệm thu | Cần thêm callback `breakflow://auth/reset-password`, đối chiếu bản cài và thử lại trên điện thoại. **Chưa đánh dấu đã khắc phục.** | Chưa đính kèm. |
+| 5 | App build hiện chưa dùng được quên mật khẩu | Supabase Cloud mới thêm Redirect URL Web; callback mobile chưa được cấu hình và nghiệm thu | Cần thêm callback `littlesteps://auth/reset-password`, đối chiếu bản cài và thử lại trên điện thoại. **Chưa đánh dấu đã khắc phục.** | Chưa đính kèm. |
 
 **Nguồn bàn giao:** [baocao.md](../../../note/baocao.md) · [QuyTrinh.md](../../../note/QuyTrinh.md) · [QuenMatKhau.md](../../../note/QuenMatKhau.md) · [OpenAPI](../api/openapi.yaml) · [INTEGRATION.md](../api/INTEGRATION.md).

@@ -28,4 +28,4 @@ export const snoozeNotificationId = (scheduleId: string) => `snooze:${scheduleId
 export const resultNotificationId = (notificationId: string) => `result:${notificationId}`;
 
 /** Deep link dùng cấu hình sẵn trong src/app/linking.ts của TV1. */
-export const LOG_DEEP_LINK = `breakflow://log?prefillMinutes=${QUICK_DONE_MINUTES}&activityType=stretch`;
+export const LOG_DEEP_LINK = `littlesteps://log?prefillMinutes=${QUICK_DONE_MINUTES}&activityType=stretch`;

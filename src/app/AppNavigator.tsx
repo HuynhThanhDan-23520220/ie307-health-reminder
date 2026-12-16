@@ -1,5 +1,5 @@
-import React from 'react';
-import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
+import React, { useRef } from 'react';
+import { Alert, Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import House from 'lucide-react-native/icons/house';
 import BookOpen from 'lucide-react-native/icons/book-open';
@@ -15,7 +15,7 @@ import { useNotificationEvents } from '../features/reminders/hooks/useNotificati
 import { COLORS, FONTS, RADIUS, SPACING, useAppTheme } from '../theme';
 import { appLinkingConfig } from './linking';
 import { MainTabParamList } from './navigation.types';
-import { ActivityLogTab } from './ActivityLogTab';
+import { ActivityEditingContext, ActivityLogTab } from './ActivityLogTab';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
@@ -51,76 +51,106 @@ export const AppNavigator: React.FC = () => {
   const insets = useSafeAreaInsets();
   const bottom = Math.max(insets.bottom, SPACING.sm);
   const side = Math.max(insets.left, insets.right, (responsive.width - responsive.contentMaxWidth) / 2);
+  const hasUnsavedActivity = useRef(false);
+  const discardUnsavedActivity = useRef<() => void>(() => {});
   useNotificationEvents(); // [TV4] nghe sự kiện thông báo & mở đúng màn hình
 
   return (
     <NavigationContainer linking={appLinkingConfig}>
-      <Tab.Navigator
-        initialRouteName="HomeTab"
-        screenOptions={({ route }) => ({
-          header: ({ options }) => (
-            <TabHeader title={String(options.headerTitle ?? options.title)} home={route.name === 'HomeTab'} />
-          ),
-          sceneStyle: styles.scene,
-          tabBarHideOnKeyboard: true,
-          tabBarLabelPosition: 'below-icon',
-          tabBarActiveTintColor: COLORS.primaryDark,
-          tabBarInactiveTintColor: COLORS.textMuted,
-          tabBarActiveBackgroundColor: COLORS.primaryLight,
-          tabBarItemStyle: styles.item,
-          tabBarIconStyle: styles.icon,
-          tabBarIcon: ({ color, focused }) => {
-            const Icon = tabIcons[route.name];
-            return <Icon color={color} size={22} strokeWidth={focused ? 2.4 : 1.8} />;
-          },
-          // Giữ nhãn gốc để trình đọc màn hình thông báo cả vị trí của tab.
-          tabBarAllowFontScaling: false,
-          tabBarLabelStyle: {
-            fontSize: Math.min(getFontSize('caption') * fontScale, responsive.isSmallScreen ? 11 : 13),
-            lineHeight: 20,
-            ...(fontsLoaded ? { fontFamily: FONTS['600'], fontWeight: 'normal' } : { fontWeight: '600' }),
-          },
-          // Chừa chỗ cho thanh cử chỉ mà vẫn giữ đủ diện tích để bấm từng mục.
-          tabBarStyle: [styles.bar, {
-            height: 66 + bottom,
-            paddingBottom: bottom,
-            paddingHorizontal: side + (responsive.isSmallScreen ? 0 : SPACING.xs),
-          }],
-        })}
-      >
-        <Tab.Screen
-          name="HomeTab"
-          component={HomeScreen}
-          options={{
-            title: 'Trang chủ',
-            headerTitle: 'LittleSteps',
-          }}
-        />
-        <Tab.Screen
-          name="ActivityLogTab"
-          component={ActivityLogTab}
-          options={{
-            title: 'Nhật ký',
-            headerTitle: 'Nhật ký vận động',
-          }}
-        />
-        <Tab.Screen
-          name="RemindersTab"
-          component={RemindersScreen}
-          options={{
-            title: 'Lịch nhắc',
-            headerTitle: 'Lịch nhắc',
-          }}
-        />
-        <Tab.Screen
-          name="ProfileAuthTab"
-          component={AuthTestScreen}
-          options={{
-            title: 'Tài khoản',
-            headerTitle: 'Tài khoản',
-          }}
-        />
-      </Tab.Navigator>
+      <ActivityEditingContext.Provider value={(editing, discard) => {
+        hasUnsavedActivity.current = editing;
+        if (discard) discardUnsavedActivity.current = discard;
+      }}>
+        <Tab.Navigator
+          initialRouteName="HomeTab"
+          screenListeners={({ navigation, route }) => ({
+            tabPress: event => {
+              if (!hasUnsavedActivity.current || route.name === 'ActivityLogTab') return;
+
+              event.preventDefault();
+              Alert.alert(
+                'Bạn có vận động chưa lưu',
+                'Rời tab này sẽ bỏ nội dung chưa lưu. Bạn muốn tiếp tục không?',
+                [
+                  { text: 'Tiếp tục ghi', style: 'cancel' },
+                  {
+                    text: 'Bỏ nội dung',
+                    style: 'destructive',
+                    onPress: () => {
+                      hasUnsavedActivity.current = false;
+                      discardUnsavedActivity.current();
+                      navigation.navigate(route.name as never);
+                    },
+                  },
+                ],
+              );
+            },
+          })}
+          screenOptions={({ route }) => ({
+            header: ({ options }) => (
+              <TabHeader title={String(options.headerTitle ?? options.title)} home={route.name === 'HomeTab'} />
+            ),
+            sceneStyle: styles.scene,
+            tabBarHideOnKeyboard: true,
+            tabBarLabelPosition: 'below-icon',
+            tabBarActiveTintColor: COLORS.primaryDark,
+            tabBarInactiveTintColor: COLORS.textMuted,
+            tabBarActiveBackgroundColor: COLORS.primaryLight,
+            tabBarItemStyle: styles.item,
+            tabBarIconStyle: styles.icon,
+            tabBarIcon: ({ color, focused }) => {
+              const Icon = tabIcons[route.name];
+              return <Icon color={color} size={22} strokeWidth={focused ? 2.4 : 1.8} />;
+            },
+            // Giữ nhãn gốc để trình đọc màn hình thông báo cả vị trí của tab.
+            tabBarAllowFontScaling: false,
+            tabBarLabelStyle: {
+              fontSize: Math.min(getFontSize('caption') * fontScale, responsive.isSmallScreen ? 11 : 13),
+              lineHeight: 20,
+              ...(fontsLoaded ? { fontFamily: FONTS['600'], fontWeight: 'normal' } : { fontWeight: '600' }),
+            },
+            // Chừa chỗ cho thanh cử chỉ mà vẫn giữ đủ diện tích để bấm từng mục.
+            tabBarStyle: [styles.bar, {
+              height: 66 + bottom,
+              paddingBottom: bottom,
+              paddingHorizontal: side + (responsive.isSmallScreen ? 0 : SPACING.xs),
+            }],
+          })}
+        >
+          <Tab.Screen
+            name="HomeTab"
+            component={HomeScreen}
+            options={{
+              title: 'Trang chủ',
+              headerTitle: 'LittleSteps',
+            }}
+          />
+          <Tab.Screen
+            name="ActivityLogTab"
+            component={ActivityLogTab}
+            options={{
+              title: 'Nhật ký',
+              headerTitle: 'Nhật ký vận động',
+            }}
+          />
+          <Tab.Screen
+            name="RemindersTab"
+            component={RemindersScreen}
+            options={{
+              title: 'Lịch nhắc',
+              headerTitle: 'Lịch nhắc',
+            }}
+          />
+          <Tab.Screen
+            name="ProfileAuthTab"
+            component={AuthTestScreen}
+            options={{
+              title: 'Tài khoản',
+              headerTitle: 'Tài khoản',
+            }}
+          />
+        </Tab.Navigator>
+      </ActivityEditingContext.Provider>
     </NavigationContainer>
   );
 };

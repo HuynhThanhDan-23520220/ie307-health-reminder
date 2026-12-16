@@ -12,7 +12,7 @@ import { handleNotificationResponse } from '../src/features/reminders/services/n
 import { supabase } from '../src/services/supabase';
 
 jest.mock('expo-linking', () => ({
-  createURL: jest.fn(() => 'breakflow://auth/reset-password'),
+  createURL: jest.fn(() => 'littlesteps://auth/reset-password'),
   getInitialURL: jest.fn(async () => null),
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
 }));

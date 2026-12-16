@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Alert, View } from "react-native";
 import { AppText, AppButton, ScreenContainer } from "../../../components";
 import { SPACING } from "../../../theme";
 import { MainTabScreenProps } from "../../../app/navigation.types";
@@ -10,10 +10,52 @@ import { Activity } from "../activityRepo";
 
 export type ActivityLogScreenProps = MainTabScreenProps<"ActivityLogTab">;
 
-export default function ActivityLogScreen({ navigation, route }: ActivityLogScreenProps) {
+type Props = ActivityLogScreenProps & {
+  editingActivity?: Activity | null;
+  onEditingActivityChange?: (activity: Activity | null) => void;
+  onAddFormDirtyChange?: (dirty: boolean, discard?: () => void) => void;
+};
+
+export default function ActivityLogScreen({ navigation, route, editingActivity, onEditingActivityChange, onAddFormDirtyChange }: Props) {
   const [tab, setTab] = useState<"add" | "list">("add");
-  const [editing, setEditing] = useState<Activity | null>(null);
+  const [addFormDirty, setAddFormDirty] = useState(false);
+  const [addFormVersion, setAddFormVersion] = useState(0);
+  const [internalEditing, setInternalEditing] = useState<Activity | null>(null);
+  const controlled = editingActivity !== undefined;
+  const editing = controlled ? editingActivity : internalEditing;
+  const setEditing = onEditingActivityChange ?? setInternalEditing;
   const prefillMinutes = route.params?.prefillMinutes;
+
+  const discardAddForm = useCallback((nextTab: "add" | "list" = "add") => {
+    setAddFormVersion((version) => version + 1);
+    setAddFormDirty(false);
+    setTab(nextTab);
+  }, []);
+
+  const handleAddFormDirtyChange = useCallback((dirty: boolean) => {
+    setAddFormDirty(dirty);
+    onAddFormDirtyChange?.(dirty, discardAddForm);
+  }, [discardAddForm, onAddFormDirtyChange]);
+
+  const showActivityList = () => {
+    if (!addFormDirty) {
+      setTab("list");
+      return;
+    }
+
+    Alert.alert(
+      "Bạn đang ghi vận động",
+      "Rời form sẽ bỏ nội dung chưa lưu. Bạn muốn tiếp tục không?",
+      [
+        { text: "Tiếp tục ghi", style: "cancel" },
+        { text: "Bỏ nội dung", style: "destructive", onPress: () => discardAddForm("list") },
+      ],
+    );
+  };
+
+  useEffect(() => {
+    if (prefillMinutes !== undefined) setTab("add");
+  }, [prefillMinutes, route.params?.activityType, route.params?.quickEntryId]);
 
   return (
     <ScreenContainer scrollable={false}>
@@ -33,7 +75,9 @@ export default function ActivityLogScreen({ navigation, route }: ActivityLogScre
               setEditing(null);
               setTab("list");
             }}
-            onCancel={() => setEditing(null)}
+            onCancel={() => {
+              setEditing(null);
+            }}
           />
         </View>
       ) : (
@@ -48,7 +92,7 @@ export default function ActivityLogScreen({ navigation, route }: ActivityLogScre
             <AppButton
               title="Nhật ký hôm nay"
               variant={tab === "list" ? "primary" : "outline"}
-              onPress={() => setTab("list")}
+              onPress={showActivityList}
               style={{ flex: 1 }}
             />
           </View>
@@ -56,9 +100,15 @@ export default function ActivityLogScreen({ navigation, route }: ActivityLogScre
           {tab === "add" ? (
             <AddActivityScreen
               prefillMinutes={prefillMinutes}
-              onDone={(savedMinutes) => {
-                navigation.setParams({ prefillMinutes: undefined });
-                navigation.navigate("HomeTab", { lastLoggedMinutes: savedMinutes });
+              prefillKey={route.params?.quickEntryId}
+              formKey={addFormVersion}
+              prefillNote={route.params?.activityType === "stretch" ? "Vươn vai" : route.params?.activityType === "walk" ? "Đi bộ" : undefined}
+              onDirtyChange={handleAddFormDirtyChange}
+              onDone={() => {
+                setAddFormDirty(false);
+                onAddFormDirtyChange?.(false, discardAddForm);
+                navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined });
+                setTab("list");
               }}
             />
           ) : (

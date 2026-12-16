@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { View, TextInput, Pressable, ScrollView } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { View, TextInput, Pressable, ScrollView, Keyboard, Platform, type TextInputInstance, type ScrollViewInstance } from "react-native";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AppCard, AppText, AppButton } from "../../../components";
@@ -14,6 +14,7 @@ type Props = {
   submitLabel: string;
   onSubmit: (values: ActivityInput) => Promise<void>; // ném lỗi nếu lưu thất bại
   onCancel?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 function Chip({
@@ -84,12 +85,21 @@ function parseFields(f: { d: string; mo: string; y: string; h: string; mi: strin
   return date;
 }
 
-function DateTimeField({ value, onChange }: { value: Date; onChange: (d: Date) => void }) {
+function DateTimeField({ value, onChange, focusField }: {
+  value: Date;
+  onChange: (d: Date) => void;
+  focusField: (input: TextInputInstance | null) => () => void;
+}) {
   const toFields = (v: Date) => ({
     d: pad2(v.getDate()), mo: pad2(v.getMonth() + 1), y: String(v.getFullYear()),
     h: pad2(v.getHours()), mi: pad2(v.getMinutes()),
   });
   const [f, setF] = useState(() => toFields(value));
+  const dayInput = useRef<TextInputInstance>(null);
+  const monthInput = useRef<TextInputInstance>(null);
+  const yearInput = useRef<TextInputInstance>(null);
+  const hourInput = useRef<TextInputInstance>(null);
+  const minuteInput = useRef<TextInputInstance>(null);
 
   const update = (key: keyof typeof f, max: number) => (t: string) => {
     const next = { ...f, [key]: t.replace(/[^0-9]/g, "").slice(0, max) };
@@ -111,25 +121,25 @@ function DateTimeField({ value, onChange }: { value: Date; onChange: (d: Date) =
         Ngày / Tháng / Năm
       </AppText>
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.sm }}>
-        <TextInput style={[box, { flex: 1 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
-          value={f.d} onChangeText={update("d", 2)} accessibilityLabel="Ngày" />
+        <TextInput ref={dayInput} style={[box, { flex: 1 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
+          value={f.d} onChangeText={update("d", 2)} onFocus={() => focusField(dayInput.current)()} accessibilityLabel="Ngày" />
         <AppText variant="title" weight="bold">/</AppText>
-        <TextInput style={[box, { flex: 1 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
-          value={f.mo} onChangeText={update("mo", 2)} accessibilityLabel="Tháng" />
+        <TextInput ref={monthInput} style={[box, { flex: 1 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
+          value={f.mo} onChangeText={update("mo", 2)} onFocus={() => focusField(monthInput.current)()} accessibilityLabel="Tháng" />
         <AppText variant="title" weight="bold">/</AppText>
-        <TextInput style={[box, { flex: 1.6 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
-          value={f.y} onChangeText={update("y", 4)} accessibilityLabel="Năm" />
+        <TextInput ref={yearInput} style={[box, { flex: 1.6 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
+          value={f.y} onChangeText={update("y", 4)} onFocus={() => focusField(yearInput.current)()} accessibilityLabel="Năm" />
       </View>
 
       <AppText variant="bodySmall" color={COLORS.textSecondary} align="center" textBreakStrategy="simple">
         Giờ : Phút (24 giờ)
       </AppText>
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACING.sm, justifyContent: "center" }}>
-        <TextInput style={[box, { width: 90 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
-          value={f.h} onChangeText={update("h", 2)} accessibilityLabel="Giờ" />
+        <TextInput ref={hourInput} style={[box, { width: 90 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
+          value={f.h} onChangeText={update("h", 2)} onFocus={() => focusField(hourInput.current)()} accessibilityLabel="Giờ" />
         <AppText variant="title" weight="bold">:</AppText>
-        <TextInput style={[box, { width: 90 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
-          value={f.mi} onChangeText={update("mi", 2)} accessibilityLabel="Phút" />
+        <TextInput ref={minuteInput} style={[box, { width: 90 }]} keyboardType="number-pad" maxFontSizeMultiplier={1.3}
+          value={f.mi} onChangeText={update("mi", 2)} onFocus={() => focusField(minuteInput.current)()} accessibilityLabel="Phút" />
       </View>
 
       {!valid && (
@@ -153,10 +163,15 @@ function DateTimeField({ value, onChange }: { value: Date; onChange: (d: Date) =
   );
 }
 
-export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
+export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel, onDirtyChange }: Props) {
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const durationInput = useRef<TextInputInstance>(null);
+  const noteInput = useRef<TextInputInstance>(null);
+  const focusedInput = useRef<TextInputInstance | null>(null);
+  const keyboardVisible = useRef(false);
 
-  const { control, handleSubmit, formState: { errors, isSubmitting } } = useForm<ActivityInput>({
+  const { control, handleSubmit, formState: { errors, isDirty, isSubmitting } } = useForm<ActivityInput>({
     resolver: zodResolver(activitySchema),
     defaultValues: {
       durationMinutes: initial?.durationMinutes ?? 30,
@@ -164,6 +179,36 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel 
       note: initial?.note ?? "",
     },
   });
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  const scrollFocusedInputIntoView = useCallback(() => {
+    const input = focusedInput.current;
+    if (!input) return;
+    scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(input, SPACING.md, true);
+  }, []);
+
+  useEffect(() => {
+    const showSubscription = Keyboard.addListener("keyboardDidShow", () => {
+      keyboardVisible.current = true;
+      requestAnimationFrame(scrollFocusedInputIntoView);
+    });
+    const hideSubscription = Keyboard.addListener("keyboardDidHide", () => {
+      keyboardVisible.current = false;
+    });
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, [scrollFocusedInputIntoView]);
+
+  const focusField = (input: TextInputInstance | null) => () => {
+    focusedInput.current = input;
+    if (keyboardVisible.current) requestAnimationFrame(scrollFocusedInputIntoView);
+  };
 
   const submit = async (values: ActivityInput) => {
     setSubmitError(null);
@@ -177,10 +222,13 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel 
 
   return (
     <ScrollView
+      ref={scrollRef}
       style={{ flex: 1 }}
       contentContainerStyle={{ paddingBottom: SPACING.xxxl }}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
+      automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+      scrollsChildToFocus={Platform.OS === "android"}
     >
       {/* Thời lượng */}
       <AppCard style={{ gap: SPACING.md }}>
@@ -196,10 +244,12 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel 
                   <RoundButton label="−" a11y="Giảm 5 phút" onPress={() => onChange(Math.max(1, num - 5))} />
                   <View style={{ alignItems: "center", flexShrink: 1 }}>
                     <TextInput
+                      ref={durationInput}
                       keyboardType="number-pad"
                       maxFontSizeMultiplier={1.5}
                       value={Number.isFinite(value) ? String(value) : ""}
                       onChangeText={(t) => onChange(t === "" ? NaN : Number(t.replace(/[^0-9]/g, "")))}
+                      onFocus={() => focusField(durationInput.current)()}
                       accessibilityLabel="Thời lượng vận động, đơn vị phút"
                       style={{ fontSize: 44, fontWeight: "800", color: COLORS.textPrimary, textAlign: "center", minWidth: 100 }}
                     />
@@ -226,7 +276,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel 
           control={control}
           name="occurredAt"
           render={({ field: { value, onChange } }) => (
-            <DateTimeField value={value instanceof Date ? value : new Date()} onChange={onChange} />
+            <DateTimeField value={value instanceof Date ? value : new Date()} onChange={onChange} focusField={focusField} />
           )}
         />
         {errors.occurredAt && <AppText color={COLORS.danger}>{errors.occurredAt.message}</AppText>}
@@ -240,8 +290,10 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel 
           name="note"
           render={({ field: { value, onChange } }) => (
             <TextInput
+              ref={noteInput}
               value={value ?? ""}
               onChangeText={onChange}
+              onFocus={() => focusField(noteInput.current)()}
               multiline
               maxFontSizeMultiplier={1.5}
               placeholder="Ví dụ: đi bộ quanh công viên"

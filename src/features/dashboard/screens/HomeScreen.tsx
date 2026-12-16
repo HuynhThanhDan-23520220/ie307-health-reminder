@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import Bell from 'lucide-react-native/icons/bell';
 import Footprints from 'lucide-react-native/icons/footprints';
 import PersonStanding from 'lucide-react-native/icons/person-standing';
@@ -26,6 +26,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
 };
 
 function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> & { userId?: string }) {
+  const quickEntrySequence = useRef(0);
   const { responsive } = useAppTheme();
   const { state, retry } = useDashboard(userId);
 
@@ -33,9 +34,11 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
     prefillMinutes: number,
     activityType: ActivityQuickType,
   ) => {
+    quickEntrySequence.current += 1;
     navigation.navigate('ActivityLogTab', {
       prefillMinutes,
       activityType,
+      quickEntryId: `${Date.now()}-${quickEntrySequence.current}`,
     });
   };
 
