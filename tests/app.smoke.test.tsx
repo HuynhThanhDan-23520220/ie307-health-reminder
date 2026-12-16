@@ -492,6 +492,32 @@ test('tải tiếp khi máy chủ trả về ít bản ghi hơn số lượt th�
   expect(screen.getByText('2 lượt')).toBeOnTheScreen();
 });
 
+test.each([
+  ['profiles', 'Không đọc được hồ sơ.'],
+  ['goals', 'Không đọc được mục tiêu vận động.'],
+  ['activities', 'Không đọc được Nhật ký vận động.'],
+])('báo đúng lỗi đọc %s, không lộ chi tiết và tải lại được', async (source, message) => {
+  mockDashboard([12]);
+  const from = jest.mocked(supabase.from);
+  const original = from.getMockImplementation()!;
+  const failure = { data: null, error: { message: 'chi tiết riêng tư' } };
+  from.mockImplementation(table => {
+    if (table !== source) return original(table);
+    return {
+      select: () => ({
+        eq: () => ({ maybeSingle: async () => failure }),
+        lt: () => ({ order: () => ({ order: () => ({ range: async () => failure }) }) }),
+      }),
+    } as unknown as ReturnType<typeof supabase.from>;
+  });
+  await renderDashboard();
+  expect(await screen.findByText(message)).toBeOnTheScreen();
+  expect(screen.queryByText(/chi tiết riêng tư|0 \/ 30 phút/)).toBeNull();
+  from.mockImplementation(original);
+  await fireEvent.press(screen.getByRole('button', { name: 'Thử lại' }));
+  expect(await screen.findByText('12 / 30 phút')).toBeOnTheScreen();
+});
+
 test('lỗi tải nhật ký cho phép thử lại và lấy tổng từ các bản ghi', async () => {
   const { range } = mockDashboard([7, 12], 45);
   range.mockRejectedValueOnce(new Error('offline'));
