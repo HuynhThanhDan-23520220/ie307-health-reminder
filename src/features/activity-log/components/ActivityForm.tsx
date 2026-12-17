@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { View, TextInput, Pressable, ScrollView, Keyboard, Platform, type TextInputInstance, type ScrollViewInstance } from "react-native";
+import { View, TextInput, Pressable, ScrollView, Keyboard, Dimensions, Platform, type TextInputInstance, type ScrollViewInstance } from "react-native";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AppCard, AppText, AppButton } from "../../../components";
@@ -189,8 +189,8 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
   const durationInput = useRef<TextInputInstance>(null);
   const noteInput = useRef<TextInputInstance>(null);
   const focusedInput = useRef<TextInputInstance | null>(null);
-  const keyboardVisible = useRef(false);
-
+  const scrollOffset = useRef(0);
+  const keyboardTop = useRef<number | null>(null);
   const { control, handleSubmit, formState: { errors, isDirty, isSubmitting } } = useForm<ActivityInput>({
     resolver: zodResolver(activitySchema),
     defaultValues: {
@@ -206,19 +206,28 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
 
   const scrollFocusedInputIntoView = useCallback(() => {
     const input = focusedInput.current;
-    if (!input) return;
-    scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(input, SPACING.md, true);
+    const bottomEdge = keyboardTop.current;
+    if (!input || bottomEdge === null) return;
+
+    input.measureInWindow((_x, y, _width, height) => {
+      const overlap = y + height + SPACING.md - bottomEdge;
+      if (overlap > 0) {
+        scrollRef.current?.scrollTo({ y: scrollOffset.current + overlap, animated: true });
+      }
+    });
   }, []);
 
   useEffect(() => {
-    const showSubscription = Keyboard.addListener("keyboardDidShow", () => {
-      keyboardVisible.current = true;
+    if (Platform.OS !== "ios") return;
+    const showSubscription = Keyboard.addListener("keyboardDidShow", (event) => {
+      keyboardTop.current = event.endCoordinates.screenY > 0
+        ? event.endCoordinates.screenY
+        : Dimensions.get("screen").height - event.endCoordinates.height;
       requestAnimationFrame(scrollFocusedInputIntoView);
     });
     const hideSubscription = Keyboard.addListener("keyboardDidHide", () => {
-      keyboardVisible.current = false;
+      keyboardTop.current = null;
     });
-
     return () => {
       showSubscription.remove();
       hideSubscription.remove();
@@ -227,7 +236,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
 
   const focusField = (input: TextInputInstance | null) => () => {
     focusedInput.current = input;
-    if (keyboardVisible.current) requestAnimationFrame(scrollFocusedInputIntoView);
+    if (Platform.OS === "ios" && keyboardTop.current !== null) requestAnimationFrame(scrollFocusedInputIntoView);
   };
 
   const submit = async (values: ActivityInput) => {
@@ -247,8 +256,9 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
       contentContainerStyle={{ paddingBottom: SPACING.xxxl }}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
-      automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
       scrollsChildToFocus={Platform.OS === "android"}
+      onScroll={(event) => { scrollOffset.current = event.nativeEvent.contentOffset.y; }}
+      scrollEventThrottle={16}
     >
       {/* Thời lượng */}
       <AppCard tone="mint" padding={SPACING.md} style={{ gap: SPACING.sm }}>
