@@ -6,6 +6,7 @@ type Props = { activity: Activity; onDone: () => void; onCancel: () => void };
 export default function EditActivityScreen({ activity, onDone, onCancel }: Props) {
   return (
     <ActivityForm
+      key={activity.id}
       submitLabel="Lưu thay đổi"
       initial={{
         durationMinutes: activity.durationMinutes,

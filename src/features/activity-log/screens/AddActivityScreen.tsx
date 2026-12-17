@@ -24,6 +24,7 @@ export default function AddActivityScreen({ prefillMinutes, prefillNote, prefill
       }}
       submitLabel="Lưu vận động"
       onDirtyChange={onDirtyChange}
+      markDirtyOnMount={Boolean(prefillKey)}
       onSubmit={async (values) => {
         await activityRepo.create(values, requestId.current);
         requestId.current = newRequestId();

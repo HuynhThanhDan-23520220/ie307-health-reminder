@@ -20,6 +20,7 @@ type Props = {
   onSubmit: (values: ActivityInput) => Promise<void>; // ném lỗi nếu lưu thất bại
   onCancel?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+  markDirtyOnMount?: boolean;
 };
 
 function FieldHeading({ icon: Icon, title }: { icon: LucideIcon; title: string }) {
@@ -182,10 +183,11 @@ function DateTimeField({ value, onChange, focusField }: {
   );
 }
 
-export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel, onDirtyChange }: Props) {
+export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel, onDirtyChange, markDirtyOnMount = false }: Props) {
   const { responsive, fontsLoaded } = useAppTheme();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const initialScrollDone = useRef(false);
   const durationInput = useRef<TextInputInstance>(null);
   const noteInput = useRef<TextInputInstance>(null);
   const focusedInput = useRef<TextInputInstance | null>(null);
@@ -201,8 +203,22 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
   });
 
   useEffect(() => {
-    onDirtyChange?.(isDirty);
-  }, [isDirty, onDirtyChange]);
+    onDirtyChange?.(isDirty || markDirtyOnMount);
+  }, [isDirty, markDirtyOnMount, onDirtyChange]);
+
+  useEffect(() => {
+    if (!onCancel || !fontsLoaded) return;
+    let secondFrame: number | undefined;
+    const firstFrame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(() => {
+        scrollRef.current?.scrollToEnd({ animated: false });
+      });
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      if (secondFrame !== undefined) cancelAnimationFrame(secondFrame);
+    };
+  }, [fontsLoaded, onCancel]);
 
   const scrollFocusedInputIntoView = useCallback(() => {
     const input = focusedInput.current;
@@ -250,16 +266,21 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
   };
 
   return (
-    <ScrollView
-      ref={scrollRef}
-      style={{ flex: 1 }}
-      contentContainerStyle={{ paddingBottom: SPACING.xxxl }}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-      scrollsChildToFocus={Platform.OS === "android"}
-      onScroll={(event) => { scrollOffset.current = event.nativeEvent.contentOffset.y; }}
-      scrollEventThrottle={16}
-    >
+      <ScrollView
+        ref={scrollRef}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: SPACING.xxxl }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        scrollsChildToFocus={Platform.OS === "android"}
+        onScroll={(event) => { scrollOffset.current = event.nativeEvent.contentOffset.y; }}
+        scrollEventThrottle={16}
+        onContentSizeChange={() => {
+          if ((!markDirtyOnMount && !onCancel) || initialScrollDone.current) return;
+          initialScrollDone.current = true;
+          requestAnimationFrame(() => requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: false })));
+        }}
+      >
       {/* Thời lượng */}
       <AppCard tone="mint" padding={SPACING.md} style={{ gap: SPACING.sm }}>
         <FieldHeading icon={Timer} title="Bạn vận động bao lâu?" />
@@ -370,6 +391,6 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
           />
         )}
       </View>
-    </ScrollView>
+      </ScrollView>
   );
 }
