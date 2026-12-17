@@ -361,7 +361,14 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
           onPress={() => { void handleSubmit(submit)(); }}
           style={onCancel && responsive.useTwoColumnRow ? { flex: 1 } : undefined}
         />
-        {onCancel && <AppButton title="Hủy" variant="outline" onPress={onCancel} />}
+        {onCancel && (
+          <AppButton
+            title="Hủy"
+            variant="outline"
+            onPress={onCancel}
+            style={responsive.useTwoColumnRow ? { flex: 1 } : undefined}
+          />
+        )}
       </View>
     </ScrollView>
   );

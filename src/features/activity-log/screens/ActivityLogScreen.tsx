@@ -57,6 +57,11 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     if (prefillMinutes !== undefined) setTab("add");
   }, [prefillMinutes, route.params?.activityType, route.params?.quickEntryId]);
 
+  useEffect(() => {
+    const unsubscribe = navigation.addListener("focus", () => setTab("add"));
+    return unsubscribe;
+  }, [navigation]);
+
   // Chừa đủ chỗ để nhãn dài có thể xuống dòng khi người dùng tăng cỡ chữ.
   const tabStyle = (active: boolean) => ({
     flex: 1,
