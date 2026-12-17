@@ -363,7 +363,7 @@ test('ghi nhanh đi bộ mở lại đúng dữ liệu sau khi chuyển sang dan
   expect(insert).not.toHaveBeenCalled();
 });
 
-test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và không đồng bộ lại khi chuyển tab', async () => {
+test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng bộ lại khi chuyển tab', async () => {
   const testUser = {
     id: 'rem-user-1',
     email: 'rem@example.com',
@@ -392,6 +392,7 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
     days_of_week: [1, 2, 3, 4, 5],
     enabled: true,
   };
+  let serverRow = { ...createdRow };
 
   jest.mocked(supabase.from).mockReturnValue({
     select: jest.fn(() => ({
@@ -400,9 +401,13 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
     insert: jest.fn(() => ({
       select: jest.fn().mockResolvedValue({ data: [createdRow], error: null }),
     })),
-    update: jest.fn(() => ({
+    // Server giả: trả về dòng đã gộp các trường vừa sửa.
+    update: jest.fn((input: Partial<typeof createdRow>) => ({
       eq: jest.fn(() => ({
-        select: jest.fn().mockResolvedValue({ data: [{ ...createdRow, enabled: false }], error: null }),
+        select: jest.fn(async () => {
+          serverRow = { ...serverRow, ...input };
+          return { data: [serverRow], error: null };
+        }),
       })),
     })),
     delete: jest.fn(() => ({
@@ -442,15 +447,39 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
   expect(screen.getByText('Đang bật')).toBeOnTheScreen();
   expect(screen.getByText('Lặp: T2, T3, T4, T5, T6')).toBeOnTheScreen();
   expect(screen.getAllByText('10:30')).toHaveLength(2);
-  expect(screen.queryByRole('button', { name: 'Sửa' })).toBeNull();
 
+  // Sửa lịch có sẵn: đổi 10:30 → 11:45, bỏ T6. Server nhận đúng dữ liệu, thông báo được đặt lại.
+  jest.mocked(Notifications.scheduleNotificationAsync).mockClear();
+  jest.mocked(Notifications.cancelScheduledNotificationAsync).mockClear();
+  await act(() => jest.advanceTimersByTimeAsync(601));
+  await fireEvent.press(screen.getByRole('button', { name: 'Sửa' }));
+  expect(screen.getByText('Sửa lịch nhắc')).toBeOnTheScreen();
+  const pickers = screen.getAllByRole('button', { name: 'Chọn giờ nhắc' });
+  expect(pickers).toHaveLength(2);
+  await fireEvent.press(pickers[1]);
+  await fireEvent.press(screen.getByRole('button', { name: '11 giờ' }));
+  await fireEvent.press(screen.getByRole('button', { name: '45 phút' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận' }));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Ngày T6' })[1]);
+  await act(() => jest.advanceTimersByTimeAsync(601));
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(await screen.findByText('Đã cập nhật lịch 11:45.')).toBeOnTheScreen();
+  expect(serverRow).toMatchObject({ local_time: '11:45:00', days_of_week: [1, 2, 3, 4] });
+  expect(screen.getByText('11:45')).toBeOnTheScreen();
+  expect(screen.getByText('Lặp: T2, T3, T4, T5')).toBeOnTheScreen();
+  expect(screen.queryByText('Sửa lịch nhắc')).toBeNull();
+  expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(8);
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(4);
+
+  // Bật/Tắt: chỉ thẻ đó đổi, form tạo mới KHÔNG bị loading/khóa.
   await act(() => jest.advanceTimersByTimeAsync(601));
   await fireEvent.press(screen.getByRole('button', { name: 'Tắt' }));
   expect(await screen.findByText('Đang tắt')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Lưu lịch nhắc' })).not.toBeDisabled();
 
   await act(() => jest.advanceTimersByTimeAsync(601));
   await fireEvent.press(screen.getByRole('button', { name: 'Xóa' }));
-  expect(screen.getAllByText('10:30')).toHaveLength(1);
+  expect(screen.queryByText('11:45')).toBeNull();
   expect(screen.queryByText('Lịch đã lưu')).toBeNull();
 });
 

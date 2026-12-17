@@ -4,11 +4,12 @@ import Bell from 'lucide-react-native/icons/bell';
 import BellOff from 'lucide-react-native/icons/bell-off';
 import BellRing from 'lucide-react-native/icons/bell-ring';
 import CircleCheck from 'lucide-react-native/icons/circle-check';
+import Pencil from 'lucide-react-native/icons/pencil';
 import Trash2 from 'lucide-react-native/icons/trash-2';
 import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
-import { COLORS, FONTS, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING, useAppTheme } from '../../../theme';
+import { COLORS, FONTS, RADIUS, SPACING, useAppTheme } from '../../../theme';
 import { useAuth } from '../../auth/hooks/useAuth';
-import { ReminderTimePicker } from '../components/ReminderTimePicker';
+import { DAY_LABELS, ReminderForm, validateReminderForm } from '../components/ReminderForm';
 import {
   ReminderSchedule,
   createReminder,
@@ -32,22 +33,23 @@ async function loadReminders() {
   return { readiness, list };
 }
 
-const DAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']; // index + 1 = isoDay
-const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
-// Mỗi ngày cần đủ chỗ chạm, kể cả khi bảy nút không vừa một hàng.
-const WEEK_WIDTH = 7 * MIN_TOUCH_TARGET_SIZE + 6 * SPACING.xs;
+const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+const byTime = (a: ReminderSchedule, b: ReminderSchedule) => a.local_time.localeCompare(b.local_time);
+
+/** Thao tác đang chạy trên MỘT lịch. Chỉ lịch đó bị khóa; các lịch khác và form tạo mới vẫn dùng được. */
+type PendingAction = 'toggle' | 'delete' | 'save';
 
 export const RemindersScreen: React.FC = () => {
   const { user } = useAuth();
   const { responsive, fontsLoaded } = useAppTheme();
-  const innerWidth = Math.min(responsive.width, responsive.contentMaxWidth) - 2 * responsive.horizontalPadding;
-  const splitWeek = innerWidth < WEEK_WIDTH || !responsive.useTwoColumnRow;
   const [items, setItems] = useState<ReminderSchedule[]>([]);
-  const [time, setTime] = useState('09:00');
-  const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5]);
-  const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [needExactAlarm, setNeedExactAlarm] = useState(false);
+  const [pending, setPending] = useState<Record<string, PendingAction>>({});
+  const [itemMessages, setItemMessages] = useState<Record<string, string>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) return undefined;
@@ -60,52 +62,141 @@ export const RemindersScreen: React.FC = () => {
         setItems(list);
       })
       .catch((e: unknown) => {
-        if (active) setMessage(e instanceof Error ? e.message : 'Không tải được lịch nhắc.');
+        if (active) setMessage(errorText(e, 'Không tải được lịch nhắc.'));
       });
     return () => {
       active = false;
     };
   }, [user]);
 
-  const run = async (task: () => Promise<void>) => {
-    setBusy(true);
+  const setPendingFor = (id: string, action: PendingAction | null) =>
+    setPending((prev) => {
+      const next = { ...prev };
+      if (action) next[id] = action;
+      else delete next[id];
+      return next;
+    });
+
+  const setItemMessage = (id: string, text: string | null) =>
+    setItemMessages((prev) => {
+      const next = { ...prev };
+      if (text) next[id] = text;
+      else delete next[id];
+      return next;
+    });
+
+  const replaceItem = (updated: ReminderSchedule) =>
+    setItems((prev) => prev.map((x) => (x.id === updated.id ? updated : x)).sort(byTime));
+
+  const onCreate = async (time: string, days: number[]) => {
+    const invalid = validateReminderForm(time, days);
+    if (invalid) {
+      setMessage(invalid);
+      return;
+    }
+    setCreating(true);
     setMessage(null);
     try {
-      await task();
+      // Ghi server TRƯỚC, chỉ đặt thông báo khi server xác nhận.
+      const created = await createReminder({ local_time: `${time}:00`, days_of_week: days });
+      setItems((prev) => [...prev, created].sort(byTime));
+      await applySchedule(created);
+      setMessage(`Đã tạo lịch ${time}.`);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Đã có lỗi xảy ra.');
+      setMessage(errorText(e, 'Không tạo được lịch nhắc.'));
     } finally {
-      setBusy(false);
+      setCreating(false);
     }
   };
 
-  const toggleDay = (d: number) =>
-    setDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort()));
+  const onTest = async () => {
+    if (!user) return;
+    setTesting(true);
+    setMessage(null);
+    try {
+      await scheduleTestReminder(user.id);
+      setMessage('Sẽ nhắc thử sau 10 giây, hãy ra màn hình chính.');
+    } catch (e) {
+      setMessage(errorText(e, 'Không đặt được nhắc thử.'));
+    } finally {
+      setTesting(false);
+    }
+  };
 
-  const onCreate = () =>
-    run(async () => {
-      if (!TIME_PATTERN.test(time)) throw new Error('Giờ phải có dạng HH:mm, ví dụ 09:30.');
-      if (days.length === 0) throw new Error('Chọn ít nhất 1 ngày.');
-      // Ghi server TRƯỚC, chỉ đặt thông báo khi server xác nhận.
-      const created = await createReminder({ local_time: `${time}:00`, days_of_week: days });
-      await applySchedule(created);
-      setItems((prev) => [...prev, created]);
-      setMessage(`Đã tạo lịch ${time}.`);
-    });
+  /**
+   * Bật/Tắt: đổi trạng thái trên giao diện NGAY (optimistic), rồi mới gọi server.
+   * Server lỗi → trả lại trạng thái cũ và báo lỗi ngay trong thẻ lịch đó.
+   */
+  const onToggle = async (item: ReminderSchedule) => {
+    if (pending[item.id]) return;
+    const enabled = !item.enabled;
+    setPendingFor(item.id, 'toggle');
+    setItemMessage(item.id, null);
+    replaceItem({ ...item, enabled });
 
-  const onToggle = (item: ReminderSchedule) =>
-    run(async () => {
-      const updated = await updateReminder(item.id, { enabled: !item.enabled });
+    let updated: ReminderSchedule;
+    try {
+      updated = await updateReminder(item.id, { enabled });
+      replaceItem(updated);
+    } catch (e) {
+      replaceItem(item);
+      setItemMessage(item.id, errorText(e, 'Không đổi được trạng thái.'));
+      setPendingFor(item.id, null);
+      return;
+    }
+    try {
       await applySchedule(updated); // enabled=false → chỉ hủy
-      setItems((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-    });
+    } catch {
+      setItemMessage(item.id, 'Đã lưu, nhưng chưa cập nhật được thông báo trên máy.');
+    } finally {
+      setPendingFor(item.id, null);
+    }
+  };
 
-  const onDelete = (item: ReminderSchedule) =>
-    run(async () => {
+  const onDelete = async (item: ReminderSchedule) => {
+    if (pending[item.id]) return;
+    setPendingFor(item.id, 'delete');
+    setItemMessage(item.id, null);
+    try {
       await deleteReminder(item.id);
-      await cancelSchedule(item.id);
-      setItems((prev) => prev.filter((x) => x.id !== item.id));
-    });
+    } catch (e) {
+      setItemMessage(item.id, errorText(e, 'Không xóa được lịch nhắc.'));
+      setPendingFor(item.id, null);
+      return;
+    }
+    setItems((prev) => prev.filter((x) => x.id !== item.id));
+    if (editingId === item.id) setEditingId(null);
+    setPendingFor(item.id, null);
+    await cancelSchedule(item.id).catch(() => undefined);
+  };
+
+  const onSaveEdit = async (item: ReminderSchedule, time: string, days: number[]) => {
+    const invalid = validateReminderForm(time, days);
+    if (invalid) {
+      setItemMessage(item.id, invalid);
+      return;
+    }
+    setPendingFor(item.id, 'save');
+    setItemMessage(item.id, null);
+    try {
+      const updated = await updateReminder(item.id, { local_time: `${time}:00`, days_of_week: days });
+      replaceItem(updated);
+      setEditingId(null);
+      // Hủy lịch cũ rồi đặt theo giờ/ngày mới (tình huống kiểm thử số 3).
+      await applySchedule(updated);
+      setItemMessage(item.id, `Đã cập nhật lịch ${time}.`);
+    } catch (e) {
+      setItemMessage(item.id, errorText(e, 'Không lưu được thay đổi.'));
+    } finally {
+      setPendingFor(item.id, null);
+    }
+  };
+
+  const startEdit = (item: ReminderSchedule) => {
+    if (pending[item.id]) return;
+    setItemMessage(item.id, null);
+    setEditingId(item.id);
+  };
 
   if (!user) {
     return (
@@ -116,6 +207,8 @@ export const RemindersScreen: React.FC = () => {
       </ScreenContainer>
     );
   }
+
+  const actionStyle = responsive.useTwoColumnRow ? styles.actionButton : undefined;
 
   return (
     <ScreenContainer>
@@ -136,47 +229,23 @@ export const RemindersScreen: React.FC = () => {
           Tạo lịch nhắc mới
         </AppText>
       </View>
-      <ReminderTimePicker value={time} onChange={setTime} disabled={busy} />
-      <AppText variant="bodySmall" weight="600" style={styles.fieldHint}>
-        Ngày lặp trong tuần
-      </AppText>
-      <View style={styles.dayRow}>
-        {DAY_LABELS.map((label, i) => {
-          const d = i + 1;
-          const active = days.includes(d);
-          return (
-            <Pressable
-              key={d}
-              onPress={() => toggleDay(d)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={`Ngày ${label}`}
-              style={({ pressed }) => [
-                styles.day, splitWeek && styles.splitDay, active && styles.dayActive,
-                pressed && styles.pressed,
-              ]}
-            >
-              <AppText
-                variant="bodySmall"
-                weight="bold"
-                color={active ? COLORS.primaryDark : COLORS.textMuted}
-              >
-                {label}
-              </AppText>
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={styles.formButtons}>
-        <AppButton title="Lưu lịch nhắc" icon={CircleCheck} variant="primary" onPress={onCreate} loading={busy} />
-        <AppButton
-          title="Nhắc thử sau 10 giây"
-          icon={BellRing}
-          variant="outline"
-          disabled={busy}
-          onPress={() => run(() => scheduleTestReminder(user.id))}
-        />
-      </View>
+      <ReminderForm
+        initialTime="09:00"
+        initialDays={[1, 2, 3, 4, 5]}
+        submitLabel="Lưu lịch nhắc"
+        submitIcon={CircleCheck}
+        saving={creating}
+        onSubmit={(time, days) => void onCreate(time, days)}
+        extraActions={
+          <AppButton
+            title="Nhắc thử sau 10 giây"
+            icon={BellRing}
+            variant="outline"
+            loading={testing}
+            onPress={() => void onTest()}
+          />
+        }
+      />
       {message && (
         <AppText variant="bodySmall" weight="600" color={COLORS.primary} style={styles.messageText} accessibilityLiveRegion="polite">
           {message}
@@ -188,69 +257,117 @@ export const RemindersScreen: React.FC = () => {
           Lịch đã lưu
         </AppText>
       )}
-      {items.map((item) => (
-        <AppCard
-          key={item.id}
-          tone={item.enabled ? 'mint' : 'plain'}
-          padding={SPACING.lg}
-        >
-          <View style={styles.itemHeader}>
-            <AppText
-              variant="heading"
-              weight="bold"
-              color={item.enabled ? COLORS.textPrimary : COLORS.textMuted}
-              maxFontSizeMultiplier={1.4}
-              style={[styles.itemTime, fontsLoaded && { fontFamily: FONTS.clock }]}
-            >
-              {item.local_time.slice(0, 5)}
-            </AppText>
-            <View
-              style={[
-                styles.statusBadge,
-                item.enabled ? styles.statusBadgeOn : styles.statusBadgeOff,
-              ]}
-            >
-              {item.enabled
-                ? <Bell size={16} color={COLORS.primary} accessible={false} />
-                : <BellOff size={16} color={COLORS.textMuted} accessible={false} />}
-              <AppText
-                variant="caption"
-                weight="bold"
-                color={item.enabled ? COLORS.primary : COLORS.textMuted}
-              >
-                {item.enabled ? 'Đang bật' : 'Đang tắt'}
-              </AppText>
-            </View>
-          </View>
-
-          <AppText variant="bodySmall" color={COLORS.textSecondary} style={styles.daysSummary}>
-            Lặp: {item.days_of_week.map((d) => DAY_LABELS[d - 1]).join(', ')}
-          </AppText>
-
-          <View
-            style={[
-              styles.actions,
-              { flexDirection: responsive.useTwoColumnRow ? 'row' : 'column' },
-            ]}
+      {items.map((item) => {
+        const action = pending[item.id];
+        const isEditing = editingId === item.id;
+        const timeLabel = item.local_time.slice(0, 5);
+        const itemMessage = itemMessages[item.id];
+        return (
+          <AppCard
+            key={item.id}
+            tone={item.enabled ? 'mint' : 'plain'}
+            padding={SPACING.lg}
           >
-            <AppButton
-              title={item.enabled ? 'Tắt' : 'Bật'}
-              variant="outline"
-              onPress={() => onToggle(item)}
-              disabled={busy}
-              style={responsive.useTwoColumnRow ? styles.actionButton : undefined}
-            />
-            <AppButton
-              title="Xóa"
-              variant="softDanger"
-              icon={Trash2}
-              onPress={() => onDelete(item)}
-              disabled={busy}
-              style={responsive.useTwoColumnRow ? styles.actionButton : undefined}
-            />
-          </View>
-        </AppCard>
-      ))}
+            {/* Chạm vào giờ/ngày để sửa nhanh. */}
+            <Pressable
+              onPress={() => startEdit(item)}
+              disabled={isEditing || !!action}
+              accessibilityRole="button"
+              accessibilityLabel={`Sửa lịch nhắc ${timeLabel}`}
+              style={styles.itemHeaderPress}
+            >
+              <View style={styles.itemHeader}>
+                <AppText
+                  variant="heading"
+                  weight="bold"
+                  color={item.enabled ? COLORS.textPrimary : COLORS.textMuted}
+                  maxFontSizeMultiplier={1.4}
+                  style={[styles.itemTime, fontsLoaded && { fontFamily: FONTS.clock }]}
+                >
+                  {timeLabel}
+                </AppText>
+                <View
+                  style={[
+                    styles.statusBadge,
+                    item.enabled ? styles.statusBadgeOn : styles.statusBadgeOff,
+                  ]}
+                >
+                  {item.enabled
+                    ? <Bell size={16} color={COLORS.primary} accessible={false} />
+                    : <BellOff size={16} color={COLORS.textMuted} accessible={false} />}
+                  <AppText
+                    variant="caption"
+                    weight="bold"
+                    color={item.enabled ? COLORS.primary : COLORS.textMuted}
+                  >
+                    {item.enabled ? 'Đang bật' : 'Đang tắt'}
+                  </AppText>
+                </View>
+              </View>
+
+              <AppText variant="bodySmall" color={COLORS.textSecondary} style={styles.daysSummary}>
+                Lặp: {item.days_of_week.map((d) => DAY_LABELS[d - 1]).join(', ')}
+              </AppText>
+            </Pressable>
+
+            {isEditing ? (
+              <View>
+                <AppText variant="bodySmall" weight="bold" style={styles.editTitle}>
+                  Sửa lịch nhắc
+                </AppText>
+                <ReminderForm
+                  initialTime={timeLabel}
+                  initialDays={item.days_of_week}
+                  submitLabel="Lưu thay đổi"
+                  submitIcon={CircleCheck}
+                  saving={action === 'save'}
+                  onSubmit={(time, days) => void onSaveEdit(item, time, days)}
+                  onCancel={() => setEditingId(null)}
+                />
+              </View>
+            ) : (
+              <View
+                style={[
+                  styles.actions,
+                  { flexDirection: responsive.useTwoColumnRow ? 'row' : 'column' },
+                ]}
+              >
+                <AppButton
+                  title="Sửa"
+                  icon={Pencil}
+                  variant="outline"
+                  onPress={() => startEdit(item)}
+                  disabled={!!action}
+                  style={actionStyle}
+                />
+                <AppButton
+                  title={item.enabled ? 'Tắt' : 'Bật'}
+                  variant="outline"
+                  onPress={() => void onToggle(item)}
+                  disabled={!!action && action !== 'toggle'}
+                  loading={action === 'toggle'}
+                  style={actionStyle}
+                />
+                <AppButton
+                  title="Xóa"
+                  variant="softDanger"
+                  icon={Trash2}
+                  onPress={() => void onDelete(item)}
+                  disabled={!!action && action !== 'delete'}
+                  loading={action === 'delete'}
+                  style={actionStyle}
+                />
+              </View>
+            )}
+
+            {itemMessage && (
+              <AppText variant="bodySmall" weight="600" color={COLORS.primary} style={styles.messageText} accessibilityLiveRegion="polite">
+                {itemMessage}
+              </AppText>
+            )}
+          </AppCard>
+        );
+      })}
     </ScreenContainer>
   );
 };
@@ -267,39 +384,6 @@ const styles = StyleSheet.create({
   noticeSpacing: {
     marginBottom: SPACING.sm,
   },
-  fieldHint: {
-    marginTop: SPACING.md,
-    marginBottom: SPACING.sm,
-  },
-  dayRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: SPACING.xs,
-    marginBottom: SPACING.lg,
-  },
-  splitDay: { flexBasis: '23%', flexGrow: 0 },
-  pressed: { opacity: 0.7 },
-  day: {
-    flexGrow: 1,
-    flexBasis: 0,
-    minWidth: MIN_TOUCH_TARGET_SIZE,
-    minHeight: MIN_TOUCH_TARGET_SIZE,
-    paddingHorizontal: SPACING.xs,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-  },
-  dayActive: {
-    backgroundColor: COLORS.primarySoft,
-    borderColor: COLORS.emerald,
-  },
-  formButtons: {
-    gap: SPACING.sm,
-  },
   messageText: {
     padding: SPACING.md, borderRadius: RADIUS.md, backgroundColor: COLORS.surfaceMuted,
     marginTop: SPACING.md,
@@ -310,6 +394,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: SPACING.sm,
+  },
+  itemHeaderPress: {
+    borderRadius: RADIUS.md,
+  },
+  editTitle: {
+    marginTop: SPACING.xs,
+    marginBottom: SPACING.sm,
   },
   itemTime: {
     fontVariant: ['tabular-nums'],

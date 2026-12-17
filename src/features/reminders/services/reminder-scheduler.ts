@@ -66,20 +66,23 @@ export async function applySchedule(schedule: ReminderSchedule) {
   if (!schedule.enabled) return;
 
   const [hour, minute] = schedule.local_time.split(':').map(Number);
-  for (const isoDay of schedule.days_of_week) {
-    await Notifications.scheduleNotificationAsync({
-      // Đặt lại với cùng identifier sẽ THAY THẾ lịch cũ, không tạo bản trùng.
-      identifier: reminderNotificationId(schedule.id, isoDay),
-      content: buildReminderContent(schedule),
-      trigger: {
-        type: SchedulableTriggerInputTypes.WEEKLY,
-        weekday: toExpoWeekday(isoDay),
-        hour,
-        minute,
-        channelId: REMINDER_CHANNEL_ID,
-      },
-    });
-  }
+  // Đặt các ngày SONG SONG thay vì lần lượt → bấm Bật/Sửa phản hồi nhanh hơn.
+  await Promise.all(
+    schedule.days_of_week.map((isoDay) =>
+      Notifications.scheduleNotificationAsync({
+        // Đặt lại với cùng identifier sẽ THAY THẾ lịch cũ, không tạo bản trùng.
+        identifier: reminderNotificationId(schedule.id, isoDay),
+        content: buildReminderContent(schedule),
+        trigger: {
+          type: SchedulableTriggerInputTypes.WEEKLY,
+          weekday: toExpoWeekday(isoDay),
+          hour,
+          minute,
+          channelId: REMINDER_CHANNEL_ID,
+        },
+      }),
+    ),
+  );
 }
 
 /** Đồng bộ lại toàn bộ: dùng sau khi đăng nhập / mở app / tải danh sách từ server. */
