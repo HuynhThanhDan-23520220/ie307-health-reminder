@@ -1,6 +1,6 @@
 # NHẬT KÝ CÔNG VIỆC & BÁO CÁO CÁ NHÂN - TV2
 
-> Cập nhật ngày 16/11/2026. Tóm tắt từ [báo cáo backend](../../../note/baocao.md), bổ sung tình trạng Auth và quên mật khẩu hiện tại. Kết quả Cloud/Postman ghi theo xác nhận người thực hiện; các ca chưa có bằng chứng riêng không được coi là đã nghiệm thu trên app tích hợp.
+> Cập nhật ngày 17/12/2026. Tóm tắt từ [báo cáo backend](../../../note/baocao.md), bổ sung tình trạng Auth, quên mật khẩu, giới hạn gửi email và cách xử lý đăng ký bằng email đã tồn tại. Kết quả Cloud/Postman ghi theo xác nhận người thực hiện; các ca chưa có bằng chứng riêng không được coi là đã nghiệm thu trên app tích hợp.
 
 ## 1. Thông tin chung
 
@@ -89,7 +89,7 @@ AuthTestScreen → useAuth() → AuthProvider → auth.service.ts
 ```
 
 - **Khởi động:** Provider đăng ký sự kiện và lấy phiên đã lưu. Kết quả khôi phục cũ không được ghi đè một sự kiện Auth mới.
-- **Gửi đăng ký.** Form kiểm tra hai mật khẩu khớp nhau. `auth.service.ts` gọi `signUp()` với `options.emailRedirectTo` lấy từ `getEmailConfirmationRedirectUrl()`. Trigger tạo hồ sơ theo UID. Khi Supabase yêu cầu xác nhận, kết quả chưa có session và app hiển thị màn **Xác nhận email** cùng địa chỉ cần kiểm tra.
+- **Gửi đăng ký.** Form kiểm tra hai mật khẩu khớp nhau. `auth.service.ts` gọi `signUp()` với `options.emailRedirectTo` lấy từ `getEmailConfirmationRedirectUrl()`. Trigger tạo hồ sơ theo UID khi thực sự có tài khoản mới. Khi phản hồi không có lỗi nhưng chưa có session, app hiển thị màn **Xác nhận email** với thông báo trung lập: nếu email đủ điều kiện đăng ký, người dùng sẽ nhận được email xác nhận; nếu đã có tài khoản thì đăng nhập hoặc đặt lại mật khẩu. Không coi phản hồi này là bằng chứng tài khoản mới đã được tạo hoặc email đã được gửi.
 - **Nút Đến đăng nhập trong app** mở form đăng nhập, giữ email và xóa mật khẩu. Nếu đăng nhập trước khi xác nhận, lỗi `email_not_confirmed` được hiển thị bằng tiếng Việt.
 - **Liên kết trong email** đi qua Supabase để xác nhận rồi quay về `auth/confirm-email`. `AuthTestScreen` xử lý cả khi mở app từ đầu và khi app đang chạy, hiển thị form đăng nhập. Người dùng nhập đúng mật khẩu để vào Trang chủ. Callback `auth/reset-password` có luồng riêng ở mục 4.2.
 - **Đăng nhập:** service trim email, giữ nguyên mật khẩu, gọi `signInWithPassword()`. Provider nhận phiên qua sự kiện SDK.
@@ -125,6 +125,7 @@ Gửi email chưa làm thay đổi mật khẩu. Mật khẩu được Supabase 
 | Cấu hình database và Postman | Theo `baocao.md`, người thực hiện xác nhận kiểm tra mục 6.1 tốt; ngày 15/11 xác nhận POST activities bỏ `user_id` lưu được và quyền/policy UPDATE/DELETE hoạt động đúng. Chưa có raw request/response riêng cho từng ca của đợt này. |
 | Quên mật khẩu trên localhost | Người thực hiện đã xác nhận gửi email, mở link và đổi mật khẩu thành công trên Web. |
 | Kiểm tra mã ngày 16/12/2026 | TypeScript đạt. Jest đạt 85/85 test trong 11 bộ toàn repo, gồm đăng ký, callback và recovery. Lint các file auth đã sửa đạt. Lint toàn repo còn lỗi ở `ActivityLogScreen.tsx:57`. |
+| Kiểm tra mã ngày 17/12/2026 | Auth logic đạt 7/7 test mock, gồm phản hồi đăng ký giả lập và lỗi giới hạn email. TypeScript, lint và một số bộ Jest giao diện chưa chạy hoàn chỉnh do `node_modules` thiếu thư viện font, `lucide-react-native` và `react-native-svg`. Cần chạy `npm install` rồi kiểm thử lại; chưa nghiệm thu APK sau khi đổi thông báo. |
 | Quên mật khẩu trên app build | TV2 đã thêm callback Android và báo luồng hoạt động. Chưa có biên bản test iOS. |
 | Bản ghép toàn nhóm | Cần kiểm tra luồng Auth → lịch nhắc → ghi/sửa/xóa hoạt động → tổng phút, cùng logout/đổi tài khoản và thông báo cũ. |
 
@@ -132,11 +133,14 @@ Bằng chứng cần bổ sung: method/path, payload, HTTP status, response đã
 
 ### 4.5. Kiểm thử đăng ký trên bản mới
 
-Dùng APK có thay đổi ngày 16/12 hoặc chạy Web đúng origin đã khai báo. Các ca dưới đây là kịch bản nghiệm thu thủ công, chưa ghi nhận kết quả trên APK mới.
+Dùng APK có thay đổi ngày 17/12 hoặc chạy Web đúng origin đã khai báo. Các ca dưới đây là kịch bản nghiệm thu thủ công, chưa ghi nhận kết quả trên APK mới.
 
 | Thao tác | Kết quả mong đợi |
 |---|---|
-| Đăng ký bằng email mới có thể nhận thư | Màn Xác nhận email hiện đúng địa chỉ và nút Đến đăng nhập. |
+| Đăng ký bằng email mới có thể nhận thư | Màn Xác nhận email hiện đúng địa chỉ, thông báo trung lập và nút Đến đăng nhập. Kiểm tra thư xác nhận nếu yêu cầu gửi thành công. |
+| Đăng ký lại bằng email đã xác nhận | Nếu Supabase trả phản hồi giả lập không có lỗi và session, app hiện cùng thông báo trung lập. Kiểm tra `auth.users` và `profiles` không có tài khoản/hồ sơ trùng; không tự đăng nhập. |
+| Đăng ký lại bằng email chưa xác nhận | Supabase xử lý tài khoản hiện có theo cấu hình xác nhận email; không tạo thêm tài khoản trùng. Kiểm tra khả năng nhận lại thư trong giới hạn gửi email. |
+| Đăng ký hoặc yêu cầu quên mật khẩu khi hết hạn mức gửi email | Nếu Supabase trả HTTP 429, mã `over_email_send_rate_limit`, app hiện thông báo vượt giới hạn gửi email và giữ form để thử lại sau, không báo đã gửi thư. |
 | Bấm Đến đăng nhập rồi nhập đúng mật khẩu trước khi xác nhận | Email được điền sẵn, trường mật khẩu ban đầu trống. Supabase yêu cầu xác nhận email. |
 | Bấm liên kết mới trong thư khi app đang mở; lặp lại với app đã đóng và tài khoản mới khác | App mở form đăng nhập. Chỉ sau khi nhập đúng thông tin mới vào Trang chủ. |
 | Gửi yêu cầu quên mật khẩu từ APK rồi mở email trên cùng điện thoại | Form đặt mật khẩu mới mở đúng. Đổi xong có thể đăng nhập bằng mật khẩu mới. |
@@ -150,5 +154,9 @@ Dùng APK có thay đổi ngày 16/12 hoặc chạy Web đúng origin đã khai 
 | 3 | Truy vấn trả `[]` dễ bị hiểu là lỗi hoặc thao tác thành công | Chưa có dữ liệu, ID không tồn tại hoặc dòng bị RLS lọc | Kiểm tra số dòng trả về; không báo đã sửa/xóa khi không có dòng. Đây là quy tắc xử lý cần giữ khi tích hợp. | Chưa đính kèm. |
 | 4 | URL Web vẫn giữ `auth/reset-password?code=...` sau recovery | Đổi giao diện theo Context không tự thay địa chỉ trình duyệt | Đã bổ sung dọn query/fragment sau khi đổi code lấy phiên thành công; không reload và chỉ chạy trên Web. Chưa ghi nhận kiểm thử thủ công lại sau thay đổi. | Chưa đính kèm. |
 | 5 | Link khôi phục trên điện thoại từng mở localhost | Cấu hình ban đầu dùng callback Web | TV2 đã thêm callback LittleSteps, cài bản APK tương ứng và báo luồng hoạt động. | Theo xác nhận TV2. |
+| 6 | Đăng ký hoặc quên mật khẩu bị từ chối do vượt giới hạn gửi email (17/12/2026) | Auth Logs ghi nhận HTTP `429`, mã `over_email_send_rate_limit`, tại `/signup` và `/recover`. Dịch vụ gửi email mặc định của Supabase có hạn mức 2 email/giờ cho toàn project, dùng chung giữa các luồng gửi email và áp dụng cả với các gói trả phí khi vẫn sử dụng dịch vụ mặc định. | `auth.service.ts` hiển thị lỗi chung: “Đã vượt quá giới hạn gửi email. Vui lòng thử lại sau.” Chờ hạn mức được cấp lại; nếu cần kiểm thử thường xuyên, xem xét Custom SMTP (hỗ trợ trên Free) hoặc Send Email Hook. Chưa cấu hình SMTP mới hay thay đổi Supabase. | Đã xác minh mã lỗi trong Auth Logs. |
+| 7 | Đăng ký bằng email đã tồn tại vẫn có thể hiện màn Xác nhận email (17/12/2026) | Khi Confirm Email bật, Supabase Auth có thể trả user giả lập (`identities` rỗng, `session = null`, `error = null`) đối với email đã xác nhận để chống dò tài khoản (Account Enumeration). Phản hồi không đồng nghĩa đã tạo tài khoản/thêm hồ sơ hoặc đã gửi thư. Kiểm tra database xác nhận có unique index `users_email_partial_key` trên `auth.users(email)` với `is_sso_user = false`, không có nhóm email trùng trong phạm vi này. | `AuthTestScreen.tsx` dùng thông báo trung lập cho phản hồi chưa có session, không kiểm tra `identities` để phân biệt email đã tồn tại; giữ Confirm Email và unique index hiện có, không thêm Trigger/RPC kiểm tra email. Trigger `create_profile_after_signup` chỉ thực hiện khi có bản ghi tài khoản mới. | Đã kiểm tra ràng buộc và dữ liệu DB; chưa xác minh raw response của chính lần đăng ký được báo. |
+
+Tài liệu đối chiếu: [Supabase Auth rate limits](https://supabase.com/docs/guides/auth/rate-limits), [Custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp), [Supabase Auth signUp](https://supabase.com/docs/reference/javascript/auth-signup).
 
 **Nguồn bàn giao:** [baocao.md](../../../note/baocao.md) · [QuyTrinh.md](../../../note/QuyTrinh.md) · [QuenMatKhau.md](../../../note/QuenMatKhau.md) · [OpenAPI](../api/openapi.yaml) · [INTEGRATION.md](../api/INTEGRATION.md).

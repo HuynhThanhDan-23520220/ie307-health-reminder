@@ -1,9 +1,11 @@
 import { act, render } from '@testing-library/react-native';
 import { useEffect } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { AuthApiError } from '@supabase/supabase-js';
 import { AuthProvider } from '../src/features/auth/providers/AuthProvider';
 import { useAuth } from '../src/features/auth/hooks/useAuth';
 import { supabase } from '../src/services/supabase';
+import { toAuthOperationError } from '../src/features/auth/services/auth.service';
 
 jest.mock('expo-linking', () => ({
   createURL: jest.fn((path: string) => 'littlesteps://' + path),
@@ -128,4 +130,19 @@ test('không cho đổi mật khẩu qua Context nếu chưa vào luồng khôi 
     await expect(auth.updatePassword('new-password')).rejects.toMatchObject({ code: 'recovery_required' });
   });
   expect(auth.passwordRecovery).toBe('none');
+});
+
+test('phản hồi đăng ký giả lập không tạo phiên và không bị phân biệt với yêu cầu xác nhận', async () => {
+  jest.mocked(supabase.auth.signUp).mockResolvedValue({ data: { user: { ...session.user, identities: [] }, session: null }, error: null });
+  await render(<AuthProvider><Probe /></AuthProvider>);
+  await act(async () => {
+    await expect(auth.signUp('existing@example.com', 'new-password')).resolves.toEqual({ requiresEmailConfirmation: true });
+  });
+  expect(auth.session).toBeNull();
+});
+
+test('lỗi quá giới hạn gửi email dùng thông báo chung', () => {
+  expect(toAuthOperationError(new AuthApiError('email rate limit exceeded', 429, 'over_email_send_rate_limit'))).toMatchObject({
+    code: 'over_email_send_rate_limit', status: 429, message: 'Đã vượt quá giới hạn gửi email. Vui lòng thử lại sau.',
+  });
 });

@@ -63,7 +63,8 @@ test('mỗi ô mật khẩu được ẩn riêng và trở về mặc định kh
 });
 
 test('form đăng ký chặn mật khẩu khác nhau và hiển thị yêu cầu xác nhận email', async () => {
-  jest.mocked(supabase.auth.signUp).mockResolvedValue({ data: { user: null, session: null }, error: null });
+  const user = { id: 'new-user', aud: 'authenticated', created_at: '', app_metadata: {}, user_metadata: {}, identities: [{ id: 'new-identity', identity_id: 'new-identity', user_id: 'new-user', provider: 'email' }] };
+  jest.mocked(supabase.auth.signUp).mockResolvedValue({ data: { user, session: null }, error: null });
   await render(<App />);
   await fireEvent.press(screen.getByRole('button', { name: 'Tạo tài khoản' }));
   await fireEvent.changeText(screen.getByLabelText('Email'), 'new@example.com');
@@ -76,7 +77,7 @@ test('form đăng ký chặn mật khẩu khác nhau và hiển thị yêu cầu
   await fireEvent.changeText(screen.getByLabelText('Nhập lại mật khẩu'), 'new-password');
   await act(async () => { await fireEvent.press(screen.getByRole('button', { name: 'Đăng ký' })); });
   expect(supabase.auth.signUp).toHaveBeenCalledWith({ email: 'new@example.com', password: 'new-password', options: { emailRedirectTo: 'littlesteps://auth/confirm-email' } });
-  expect(screen.getByText(/kiểm tra hộp thư của new@example.com/)).toBeOnTheScreen();
+  expect(screen.getByText('Nếu new@example.com đủ điều kiện đăng ký, bạn sẽ nhận được email xác nhận. Hãy kiểm tra hộp thư và thư rác. Nếu đã có tài khoản, vui lòng đăng nhập hoặc đặt lại mật khẩu.')).toBeOnTheScreen();
   expect(screen.queryByText('Đã có phiên đăng nhập')).toBeNull();
   expect(screen.getByRole('header', { name: 'Xác nhận email' })).toBeOnTheScreen();
   expect(screen.queryByLabelText('Nhập lại mật khẩu')).toBeNull();
@@ -85,6 +86,20 @@ test('form đăng ký chặn mật khẩu khác nhau và hiển thị yêu cầu
   expect(screen.getByLabelText('Email').props.value).toBe('new@example.com');
   expect(screen.getByLabelText('Mật khẩu').props.value).toBe('');
   expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeOnTheScreen();
+});
+
+test('đăng ký bằng email đã xác nhận nhận phản hồi giả lập và hiển thị thông báo trung lập', async () => {
+  const user = { id: 'obfuscated-user', aud: 'authenticated', created_at: '', app_metadata: {}, user_metadata: {}, identities: [] };
+  jest.mocked(supabase.auth.signUp).mockResolvedValue({ data: { user, session: null }, error: null });
+  await render(<App />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Tạo tài khoản' }));
+  await fireEvent.changeText(screen.getByLabelText('Email'), 'existing@example.com');
+  await fireEvent.changeText(screen.getByLabelText('Mật khẩu'), 'new-password');
+  await fireEvent.changeText(screen.getByLabelText('Nhập lại mật khẩu'), 'new-password');
+  await fireEvent.press(screen.getByRole('button', { name: 'Đăng ký' }));
+  expect(await screen.findByText('Nếu existing@example.com đủ điều kiện đăng ký, bạn sẽ nhận được email xác nhận. Hãy kiểm tra hộp thư và thư rác. Nếu đã có tài khoản, vui lòng đăng nhập hoặc đặt lại mật khẩu.')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Đến đăng nhập' })).toBeOnTheScreen();
+  expect(screen.queryByText('Đã có phiên đăng nhập')).toBeNull();
 });
 
 test('link xác nhận mở lại form đăng nhập mà không tự đăng nhập', async () => {

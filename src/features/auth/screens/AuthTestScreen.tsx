@@ -281,7 +281,7 @@ function AuthTestForm() {
           <AppText variant="heading" weight="bold" accessibilityRole="header">Xác nhận email</AppText>
           <AppCard tone="mint" style={styles.confirmation}>
             <AppText accessibilityLiveRegion="polite" selectable>
-              {`Vui lòng kiểm tra hộp thư của ${email.trim()} và bấm vào liên kết xác nhận trước khi đăng nhập.`}
+              {`Nếu ${email.trim()} đủ điều kiện đăng ký, bạn sẽ nhận được email xác nhận. Hãy kiểm tra hộp thư và thư rác. Nếu đã có tài khoản, vui lòng đăng nhập hoặc đặt lại mật khẩu.`}
             </AppText>
           </AppCard>
           <AppButton title="Đến đăng nhập" onPress={() => {

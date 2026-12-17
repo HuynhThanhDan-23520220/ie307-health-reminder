@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import * as Linking from 'expo-linking';
+import { AuthApiError } from '@supabase/supabase-js';
 import App from '../App';
 import { supabase } from '../src/services/supabase';
 import * as authService from '../src/features/auth/services/auth.service';
@@ -68,6 +69,20 @@ test('form quên mật khẩu kiểm tra email và chỉ gửi email với redir
   expect(screen.getByRole('button', { name: 'Quay lại đăng nhập' })).toBeOnTheScreen();
   expect(screen.getByText(/Nếu email này có tài khoản/)).toBeOnTheScreen();
   expect(supabase.auth.updateUser).not.toHaveBeenCalled();
+});
+
+test('giới hạn gửi email hiển thị lỗi chung cho luồng quên mật khẩu', async () => {
+  jest.mocked(supabase.auth.resetPasswordForEmail).mockResolvedValue({
+    data: null,
+    error: new AuthApiError('email rate limit exceeded', 429, 'over_email_send_rate_limit'),
+  });
+  await render(<App />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Quên mật khẩu?' }));
+  await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.com');
+  await fireEvent.press(screen.getByRole('button', { name: 'Gửi email đặt lại mật khẩu' }));
+  expect(await screen.findByText('Đã vượt quá giới hạn gửi email. Vui lòng thử lại sau.')).toBeOnTheScreen();
+  expect(screen.queryByRole('header', { name: 'Kiểm tra email' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Gửi email đặt lại mật khẩu' })).toBeOnTheScreen();
 });
 
 test('cold start với link PKCE mở form, chặn mật khẩu không khớp, đổi mật khẩu rồi đăng xuất', async () => {

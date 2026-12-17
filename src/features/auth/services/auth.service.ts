@@ -36,7 +36,7 @@ export function toAuthOperationError(error: unknown): AuthOperationError {
       email_exists: 'Email đã được đăng ký. Hãy thử đăng nhập.',
       email_address_invalid: 'Địa chỉ email không hợp lệ.',
       signup_disabled: 'Project Supabase chưa cho phép đăng ký tài khoản mới.',
-      over_email_send_rate_limit: 'Đã vượt giới hạn gửi email xác nhận. Hãy chờ rồi thử lại.',
+      over_email_send_rate_limit: 'Đã vượt quá giới hạn gửi email. Vui lòng thử lại sau.',
       otp_expired: 'Liên kết đã hết hạn hoặc đã được sử dụng. Vui lòng yêu cầu email mới.',
       flow_state_expired: 'Liên kết đã hết hạn. Vui lòng yêu cầu email mới.',
       flow_state_not_found: 'Không tìm thấy yêu cầu khôi phục. Hãy yêu cầu email mới trên thiết bị này.',
