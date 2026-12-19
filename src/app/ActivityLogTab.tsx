@@ -10,16 +10,17 @@ export function ActivityLogTab({ navigation, route }: ActivityLogScreenProps) {
   const [unsavedAdd, setUnsavedAdd] = useState(false);
   const discardAddRef = useRef<() => void>(() => {});
 
-  const reportUnsaved = useCallback((dirty: boolean, discard?: () => void) => {
-    setUnsavedAdd(dirty);
-    if (discard) discardAddRef.current = discard;
-  }, []);
-
   const discardUnsaved = useCallback(() => {
     setEditing(null);
     setUnsavedAdd(false);
     discardAddRef.current();
   }, []);
+
+  const reportUnsaved = useCallback((dirty: boolean, discard?: () => void) => {
+    setUnsavedAdd(dirty);
+    if (discard) discardAddRef.current = discard;
+    reportEditing(editing !== null || dirty, discardUnsaved);
+  }, [discardUnsaved, editing, reportEditing]);
 
   useEffect(() => {
     reportEditing(editing !== null || unsavedAdd, discardUnsaved);

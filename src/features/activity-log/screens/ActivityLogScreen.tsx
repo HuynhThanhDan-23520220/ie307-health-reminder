@@ -30,8 +30,9 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined });
     setAddFormVersion((version) => version + 1);
     setAddFormDirty(false);
+    onAddFormDirtyChange?.(false);
     setTab(nextTab);
-  }, [navigation]);
+  }, [navigation, onAddFormDirtyChange]);
 
   const handleAddFormDirtyChange = useCallback((dirty: boolean) => {
     setAddFormDirty(dirty);
@@ -39,12 +40,6 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   }, [discardAddForm, onAddFormDirtyChange]);
 
   const showActivityList = () => {
-    if (editing) {
-      Keyboard.dismiss();
-      setTab("list");
-      return;
-    }
-
     if (!addFormDirty) {
       Keyboard.dismiss();
       setTab("list");
@@ -67,29 +62,8 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   };
 
   const openActivityForEdit = (activity: Activity) => {
-    if (editing) {
-      Alert.alert(
-        "Bạn đang sửa vận động",
-        "Bỏ phần sửa hiện tại để mở bản ghi khác?",
-        [
-          { text: "Tiếp tục sửa", style: "cancel", onPress: () => setTab("add") },
-          {
-            text: "Bỏ phần sửa",
-            style: "destructive",
-            onPress: () => {
-              Keyboard.dismiss();
-              setEditing(activity);
-              setTab("add");
-            },
-          },
-        ],
-      );
-      return;
-    }
-
     Keyboard.dismiss();
     setEditing(activity);
-    setTab("add");
   };
 
   useEffect(() => {
@@ -112,67 +86,66 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
 
   return (
     <ScreenContainer scrollable={false} contentContainerStyle={{ flex: 1, minHeight: 0 }}>
-      <View style={{ flex: 1 }}>
-        <View style={{
-          flexDirection: "row", padding: SPACING.xs, marginBottom: SPACING.md,
-          backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.xl,
-        }}>
-          <AppButton
-            title="Ghi vận động"
-            variant={tab === "add" ? "primary" : "outline"}
-            onPress={showActivityEntry}
-            style={tabStyle(tab === "add")}
-          />
-          <AppButton
-            title="Nhật ký hôm nay"
-            variant={tab === "list" ? "primary" : "outline"}
-            onPress={showActivityList}
-            style={tabStyle(tab === "list")}
+      {editing ? (
+        <View style={{ flex: 1 }}>
+          <AppText
+            variant="heading"
+            weight="bold"
+            accessibilityRole="header"
+            style={{ marginBottom: SPACING.md }}
+          >
+            Sửa vận động
+          </AppText>
+          <EditActivityScreen
+            activity={editing}
+            onDone={() => {
+              setEditing(null);
+              setTab("list");
+            }}
+            onCancel={() => {
+              setEditing(null);
+            }}
           />
         </View>
+      ) : (
+        <View style={{ flex: 1 }}>
+          <View style={{
+            flexDirection: "row", padding: SPACING.xs, marginBottom: SPACING.md,
+            backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.xl,
+          }}>
+            <AppButton
+              title="Ghi vận động"
+              variant={tab === "add" ? "primary" : "outline"}
+              onPress={showActivityEntry}
+              style={tabStyle(tab === "add")}
+            />
+            <AppButton
+              title="Nhật ký hôm nay"
+              variant={tab === "list" ? "primary" : "outline"}
+              onPress={showActivityList}
+              style={tabStyle(tab === "list")}
+            />
+          </View>
 
-        {editing && (
-          <View style={{ flex: 1, display: tab === "add" ? "flex" : "none" }}>
-            <AppText
-              variant="heading"
-              weight="bold"
-              accessibilityRole="header"
-              style={{ marginBottom: SPACING.md }}
-            >
-              Sửa vận động
-            </AppText>
-            <EditActivityScreen
-              activity={editing}
+          {tab === "add" ? (
+            <AddActivityScreen
+              prefillMinutes={prefillMinutes}
+              prefillKey={route.params?.quickEntryId}
+              formKey={addFormVersion}
+              prefillNote={route.params?.activityType === "stretch" ? "Vươn vai" : route.params?.activityType === "walk" ? "Đi bộ" : undefined}
+              onDirtyChange={handleAddFormDirtyChange}
               onDone={() => {
-                setEditing(null);
-                setTab("list");
-              }}
-              onCancel={() => {
-                setEditing(null);
+                setAddFormDirty(false);
+                onAddFormDirtyChange?.(false, discardAddForm);
+                navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined });
                 setTab("list");
               }}
             />
-          </View>
-        )}
-
-        {!editing && tab === "add" && (
-          <AddActivityScreen
-            prefillMinutes={prefillMinutes}
-            prefillKey={route.params?.quickEntryId}
-            formKey={addFormVersion}
-            prefillNote={route.params?.activityType === "stretch" ? "Vươn vai" : route.params?.activityType === "walk" ? "Đi bộ" : undefined}
-            onDirtyChange={handleAddFormDirtyChange}
-            onDone={() => {
-              setAddFormDirty(false);
-              onAddFormDirtyChange?.(false, discardAddForm);
-              navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined });
-              setTab("list");
-            }}
-          />
-        )}
-
-        {tab === "list" && <ActivityListScreen onEdit={openActivityForEdit} />}
-      </View>
+          ) : (
+            <ActivityListScreen onEdit={openActivityForEdit} />
+          )}
+        </View>
+      )}
     </ScreenContainer>
   );
 }
