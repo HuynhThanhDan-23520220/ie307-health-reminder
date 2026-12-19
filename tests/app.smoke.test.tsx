@@ -350,6 +350,7 @@ test('rời Nhật ký khi chưa lưu phải hỏi trước, chỉ xóa bản nh
 
 test('ghi nhanh đi bộ mở lại đúng dữ liệu sau khi chuyển sang danh sách', async () => {
   const { insert } = mockDashboard([]);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await renderDashboard();
   for (let i = 0; i < 2; i++) {
     await act(() => jest.advanceTimersByTimeAsync(601));
@@ -357,6 +358,15 @@ test('ghi nhanh đi bộ mở lại đúng dữ liệu sau khi chuyển sang dan
     expect(await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Đi bộ');
     expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('15');
     await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    expect(alert).toHaveBeenLastCalledWith(
+      'Bạn đang ghi vận động',
+      expect.any(String),
+      expect.any(Array),
+    );
+    const buttons = alert.mock.calls[alert.mock.calls.length - 1][2];
+    const discard = buttons?.find(button => button.text === 'Bỏ nội dung');
+    expect(discard?.onPress).toBeDefined();
+    await act(() => { discard?.onPress?.(); });
     expect(await screen.findByText(/Hôm nay bạn chưa ghi vận động nào/)).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
   }

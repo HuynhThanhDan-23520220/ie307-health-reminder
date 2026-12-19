@@ -674,7 +674,7 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
         <LayoutProvider>
           <NavigationContainer>
             <ActivityLogScreen
-              navigation={{ navigate: jest.fn(), setParams: jest.fn() } as never}
+              navigation={{ navigate: jest.fn(), setParams: jest.fn(), addListener: jest.fn(() => jest.fn()) } as never}
               route={{
                 key: 'ActivityLogTab-1',
                 name: 'ActivityLogTab',
