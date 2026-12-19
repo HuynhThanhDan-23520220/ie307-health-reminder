@@ -454,6 +454,15 @@ test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng b
   await act(() => jest.advanceTimersByTimeAsync(601));
   await fireEvent.press(screen.getByRole('button', { name: 'Sửa' }));
   expect(screen.getByText('Sửa lịch nhắc')).toBeOnTheScreen();
+
+  // Đang sửa mà bấm sang tab khác → hỏi trước; chọn "Tiếp tục sửa" thì ở lại, khung sửa vẫn mở.
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(alert.mock.calls[0][0]).toBe('Bạn đang sửa lịch nhắc');
+  expect(alert.mock.calls[0][2]).toContainEqual({ text: 'Tiếp tục sửa', style: 'cancel' });
+  expect(screen.getByText('Sửa lịch nhắc')).toBeOnTheScreen();
+
   const pickers = screen.getAllByRole('button', { name: 'Chọn giờ nhắc' });
   expect(pickers).toHaveLength(2);
   await fireEvent.press(pickers[1]);
@@ -470,6 +479,23 @@ test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng b
   expect(screen.queryByText('Sửa lịch nhắc')).toBeNull();
   expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(8);
   expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(4);
+
+  // Sửa xong đã đóng khung → chuyển tab không hỏi nữa.
+  alert.mockClear();
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  expect(alert).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: /^Lịch nhắc, tab/ }));
+
+  // Mở sửa lại rồi chuyển tab, chọn "Bỏ thay đổi" → sang tab mới, khung sửa đóng.
+  await act(() => jest.advanceTimersByTimeAsync(601));
+  await fireEvent.press(screen.getByRole('button', { name: 'Sửa' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ thay đổi');
+  expect(discard?.onPress).toBeDefined();
+  await act(() => { discard?.onPress?.(); });
+  await fireEvent.press(screen.getByRole('button', { name: /^Lịch nhắc, tab/ }));
+  expect(screen.queryByText('Sửa lịch nhắc')).toBeNull();
+  alert.mockRestore();
 
   // Bật/Tắt: chỉ thẻ đó đổi, form tạo mới KHÔNG bị loading/khóa.
   await act(() => jest.advanceTimersByTimeAsync(601));

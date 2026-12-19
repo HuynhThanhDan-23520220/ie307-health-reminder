@@ -12,6 +12,7 @@ import { HomeScreen } from '../features/dashboard/screens/HomeScreen';
 import { AuthTestScreen } from '../features/auth/screens/AuthTestScreen';
 import { RemindersScreen } from '../features/reminders/screens/RemindersScreen';
 import { useNotificationEvents } from '../features/reminders/hooks/useNotificationEvents';
+import { ReminderEditingContext } from '../features/reminders/reminder-editing-context';
 import { COLORS, FONTS, RADIUS, SPACING, useAppTheme } from '../theme';
 import { appLinkingConfig } from './linking';
 import { MainTabParamList } from './navigation.types';
@@ -53,7 +54,34 @@ export const AppNavigator: React.FC = () => {
   const side = Math.max(insets.left, insets.right, (responsive.width - responsive.contentMaxWidth) / 2);
   const hasUnsavedActivity = useRef(false);
   const discardUnsavedActivity = useRef<() => void>(() => {});
+  const isEditingReminder = useRef(false);
+  const discardReminderEdit = useRef<() => void>(() => {});
   useNotificationEvents(); // [TV4] nghe sự kiện thông báo & mở đúng màn hình
+
+  // [TV4] Đang sửa lịch nhắc mà rời tab Lịch nhắc → hỏi trước, giống cảnh báo của tab Nhật ký.
+  const confirmDiscardReminder = useCallback((proceed: () => void) => {
+    Alert.alert(
+      'Bạn đang sửa lịch nhắc',
+      'Thay đổi chưa được lưu. Bạn có muốn bỏ thay đổi để mở màn hình khác không?',
+      [
+        { text: 'Tiếp tục sửa', style: 'cancel' },
+        {
+          text: 'Bỏ thay đổi',
+          style: 'destructive',
+          onPress: () => {
+            isEditingReminder.current = false;
+            discardReminderEdit.current();
+            proceed();
+          },
+        },
+      ],
+    );
+  }, []);
+
+  const reportReminderEditing = useCallback((editing: boolean, discard?: () => void) => {
+    isEditingReminder.current = editing;
+    if (discard) discardReminderEdit.current = discard;
+  }, []);
 
   const confirmDiscard = useCallback((proceed: () => void) => {
     Alert.alert(
@@ -79,6 +107,14 @@ export const AppNavigator: React.FC = () => {
     subscribe(listener: (url: string) => void) {
       // Chạm thông báo không phát sự kiện tabPress. Hỏi trước khi thay form đang ghi.
       const subscription = Linking.addEventListener('url', ({ url }) => {
+        if (isEditingReminder.current) {
+          const prefix = appLinkingConfig.prefixes.find(value => url.startsWith(value));
+          const state = prefix && getStateFromPath(url.slice(prefix.length), appLinkingConfig.config);
+          if (state && state.routes[0]?.name !== 'RemindersTab') {
+            confirmDiscardReminder(() => listener(url));
+            return;
+          }
+        }
         if (hasUnsavedActivity.current) {
           const prefix = appLinkingConfig.prefixes.find(value => url.startsWith(value));
           const state = prefix && getStateFromPath(url.slice(prefix.length), appLinkingConfig.config);
@@ -91,7 +127,7 @@ export const AppNavigator: React.FC = () => {
       });
       return () => subscription.remove();
     },
-  }), [confirmDiscard]);
+  }), [confirmDiscard, confirmDiscardReminder]);
 
   return (
     <NavigationContainer linking={linking}>
@@ -99,10 +135,16 @@ export const AppNavigator: React.FC = () => {
         hasUnsavedActivity.current = editing;
         if (discard) discardUnsavedActivity.current = discard;
       }}>
+      <ReminderEditingContext.Provider value={reportReminderEditing}>
         <Tab.Navigator
           initialRouteName="HomeTab"
           screenListeners={({ navigation, route }) => ({
             tabPress: event => {
+              if (isEditingReminder.current && route.name !== 'RemindersTab') {
+                event.preventDefault();
+                confirmDiscardReminder(() => navigation.navigate(route.name as never));
+                return;
+              }
               if (!hasUnsavedActivity.current || route.name === 'ActivityLogTab') return;
 
               event.preventDefault();
@@ -174,6 +216,7 @@ export const AppNavigator: React.FC = () => {
             }}
           />
         </Tab.Navigator>
+      </ReminderEditingContext.Provider>
       </ActivityEditingContext.Provider>
     </NavigationContainer>
   );

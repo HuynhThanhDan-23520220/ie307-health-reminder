@@ -7,6 +7,7 @@ import {
   Platform,
   ViewStyle,
   StyleProp,
+  type ScrollViewInstance,
 } from 'react-native';
 import { HeaderHeightContext } from '@react-navigation/elements';
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
@@ -18,6 +19,8 @@ export interface ScreenContainerProps {
   scrollable?: boolean;
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
+  /** Tham chiếu tới ScrollView bên trong, để màn hình tự cuộn tới một vị trí (vd. khung sửa lịch nhắc). */
+  scrollRef?: React.Ref<ScrollViewInstance>;
 }
 
 /**
@@ -29,6 +32,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   scrollable = true,
   style,
   contentContainerStyle,
+  scrollRef,
 }) => {
   const { responsive } = useAppTheme();
 
@@ -65,6 +69,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
       >
         {scrollable ? (
           <ScrollView
+            ref={scrollRef}
             style={styles.flexOne}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}

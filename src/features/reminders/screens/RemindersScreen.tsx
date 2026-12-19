@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { LayoutChangeEvent, Pressable, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { HeaderHeightContext } from '@react-navigation/elements';
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import Bell from 'lucide-react-native/icons/bell';
 import BellOff from 'lucide-react-native/icons/bell-off';
 import BellRing from 'lucide-react-native/icons/bell-ring';
@@ -10,6 +12,7 @@ import { AppButton, AppCard, AppText, ScreenContainer } from '../../../component
 import { COLORS, FONTS, RADIUS, SPACING, useAppTheme } from '../../../theme';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { DAY_LABELS, ReminderForm, validateReminderForm } from '../components/ReminderForm';
+import { ReminderEditingContext } from '../reminder-editing-context';
 import {
   ReminderSchedule,
   createReminder,
@@ -50,6 +53,32 @@ export const RemindersScreen: React.FC = () => {
   const [pending, setPending] = useState<Record<string, PendingAction>>({});
   const [itemMessages, setItemMessages] = useState<Record<string, string>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
+
+  // --- Tự cuộn khung sửa ra giữa màn hình ---
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const pendingScrollId = useRef<string | null>(null);
+  const { height: windowHeight } = useWindowDimensions();
+  const headerHeight = useContext(HeaderHeightContext) ?? 0;
+  const tabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
+
+  const onCardLayout = (id: string, e: LayoutChangeEvent) => {
+    if (pendingScrollId.current !== id) return;
+    pendingScrollId.current = null;
+    const { y, height } = e.nativeEvent.layout;
+    const viewport = windowHeight - headerHeight - tabBarHeight;
+    // Thẻ thấp hơn màn hình → căn giữa; thẻ cao hơn → đưa mép trên lên gần đầu màn hình.
+    const offset = Math.max(SPACING.md, (viewport - height) / 2);
+    scrollRef.current?.scrollTo({ y: Math.max(0, y + SPACING.md - offset), animated: true });
+  };
+
+  // --- Cảnh báo khi đang sửa mà chuyển tab (xem AppNavigator) ---
+  const reportEditing = useContext(ReminderEditingContext);
+  const discardEdit = useCallback(() => setEditingId(null), []);
+  useEffect(() => {
+    reportEditing(editingId !== null, discardEdit);
+  }, [discardEdit, editingId, reportEditing]);
+  // Rời màn hình (đăng xuất...) thì không còn đang sửa.
+  useEffect(() => () => reportEditing(false), [reportEditing]);
 
   useEffect(() => {
     if (!user) return undefined;
@@ -195,6 +224,7 @@ export const RemindersScreen: React.FC = () => {
   const startEdit = (item: ReminderSchedule) => {
     if (pending[item.id]) return;
     setItemMessage(item.id, null);
+    pendingScrollId.current = item.id;
     setEditingId(item.id);
   };
 
@@ -211,7 +241,7 @@ export const RemindersScreen: React.FC = () => {
   const actionStyle = responsive.useTwoColumnRow ? styles.actionButton : undefined;
 
   return (
-    <ScreenContainer>
+    <ScreenContainer scrollRef={scrollRef}>
       {needExactAlarm && (
         <AppCard tone="peach">
           <AppText variant="bodySmall" color={COLORS.warning} style={styles.noticeSpacing}>
@@ -263,8 +293,8 @@ export const RemindersScreen: React.FC = () => {
         const timeLabel = item.local_time.slice(0, 5);
         const itemMessage = itemMessages[item.id];
         return (
+          <View key={item.id} onLayout={(e) => onCardLayout(item.id, e)}>
           <AppCard
-            key={item.id}
             tone={item.enabled ? 'mint' : 'plain'}
             padding={SPACING.lg}
           >
@@ -366,6 +396,7 @@ export const RemindersScreen: React.FC = () => {
               </AppText>
             )}
           </AppCard>
+          </View>
         );
       })}
     </ScreenContainer>
