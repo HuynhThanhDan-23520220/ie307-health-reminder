@@ -2,13 +2,11 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { AppButton, AppText } from '../../../components';
-import { COLORS, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING, useAppTheme } from '../../../theme';
+import { COLORS, MIN_TOUCH_TARGET_SIZE, RADIUS, SPACING } from '../../../theme';
 import { ReminderTimePicker } from './ReminderTimePicker';
 
 export const DAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']; // index + 1 = isoDay
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
-// Mỗi ngày cần đủ chỗ chạm, kể cả khi bảy nút không vừa một hàng.
-const WEEK_WIDTH = 7 * MIN_TOUCH_TARGET_SIZE + 6 * SPACING.xs;
 
 /** Kiểm tra dữ liệu form. Trả về câu báo lỗi, hoặc null nếu hợp lệ. */
 export function validateReminderForm(time: string, days: number[]): string | null {
@@ -45,9 +43,6 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
   onCancel,
   extraActions,
 }) => {
-  const { responsive } = useAppTheme();
-  const innerWidth = Math.min(responsive.width, responsive.contentMaxWidth) - 2 * responsive.horizontalPadding;
-  const splitWeek = innerWidth < WEEK_WIDTH || !responsive.useTwoColumnRow;
   const [time, setTime] = useState(initialTime);
   const [days, setDays] = useState<number[]>(initialDays);
 
@@ -62,11 +57,13 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
       <AppText variant="bodySmall" weight="600" style={styles.fieldHint}>
         Ngày lặp trong tuần
       </AppText>
-      <View style={styles.dayRow}>
-        {DAY_LABELS.map((label, i) => {
-          const d = i + 1;
-          const active = days.includes(d);
-          return (
+      <View style={styles.dayGroup}>
+        {[DAY_LABELS.slice(0, 4), DAY_LABELS.slice(4)].map((labels, rowIndex) => (
+          <View key={rowIndex} style={styles.dayRow}>
+            {labels.map((label) => {
+              const d = DAY_LABELS.indexOf(label) + 1;
+              const active = days.includes(d);
+              return (
             <Pressable
               key={d}
               onPress={() => toggleDay(d)}
@@ -74,7 +71,7 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
               accessibilityState={{ selected: active }}
               accessibilityLabel={`Ngày ${label}`}
               style={({ pressed }) => [
-                styles.day, splitWeek && styles.splitDay, active && styles.dayActive,
+                styles.day, active && styles.dayActive,
                 pressed && styles.pressed,
               ]}
             >
@@ -86,8 +83,10 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
                 {label}
               </AppText>
             </Pressable>
-          );
-        })}
+              );
+            })}
+          </View>
+        ))}
       </View>
       <View style={styles.buttons}>
         <AppButton
@@ -109,18 +108,15 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
     marginBottom: SPACING.sm,
   },
+  dayGroup: { gap: SPACING.xs, marginBottom: SPACING.lg },
   dayRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     justifyContent: 'center',
     gap: SPACING.xs,
-    marginBottom: SPACING.lg,
   },
-  splitDay: { flexBasis: '23%', flexGrow: 0 },
   pressed: { opacity: 0.7 },
   day: {
-    flexGrow: 1,
-    flexBasis: 0,
+    width: '23%',
     minWidth: MIN_TOUCH_TARGET_SIZE,
     minHeight: MIN_TOUCH_TARGET_SIZE,
     paddingHorizontal: SPACING.xs,
