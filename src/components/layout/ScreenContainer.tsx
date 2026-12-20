@@ -4,7 +4,6 @@ import {
   View,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
   ViewStyle,
   StyleProp,
   type ScrollViewInstance,
@@ -65,7 +64,8 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
       <KeyboardAvoidingView
         style={styles.flexOne}
         keyboardVerticalOffset={headerHeight}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        // Android edge-to-edge also needs explicit keyboard avoidance.
+        behavior="padding"
       >
         {scrollable ? (
           <ScrollView
@@ -74,6 +74,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="none"
           >
             {innerContent}
           </ScrollView>
