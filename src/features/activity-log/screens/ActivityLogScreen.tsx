@@ -17,14 +17,28 @@ type Props = ActivityLogScreenProps & {
 };
 
 export default function ActivityLogScreen({ navigation, route, editingActivity, onEditingActivityChange, onAddFormDirtyChange }: Props) {
-  const [tab, setTab] = useState<"add" | "list">("add");
+  const prefillMinutes = route.params?.prefillMinutes;
+  const prefillKey = JSON.stringify([prefillMinutes, route.params?.activityType, route.params?.quickEntryId]);
+  const [tabState, setTabState] = useState<{ tab: "add" | "list"; prefillKey: string }>(
+    () => ({ tab: "add", prefillKey }),
+  );
+  // Khi mở lượt ghi nhanh mới, chọn form ngay trong lần render này.
+  if (tabState.prefillKey !== prefillKey) {
+    setTabState({
+      tab: prefillMinutes !== undefined ? "add" : tabState.tab,
+      prefillKey,
+    });
+  }
+  const tab = tabState.tab;
+  const setTab = useCallback((nextTab: "add" | "list") => {
+    setTabState({ tab: nextTab, prefillKey });
+  }, [prefillKey]);
   const [addFormDirty, setAddFormDirty] = useState(false);
   const [addFormVersion, setAddFormVersion] = useState(0);
   const [internalEditing, setInternalEditing] = useState<Activity | null>(null);
   const controlled = editingActivity !== undefined;
   const editing = controlled ? editingActivity : internalEditing;
   const setEditing = onEditingActivityChange ?? setInternalEditing;
-  const prefillMinutes = route.params?.prefillMinutes;
 
   const discardAddForm = useCallback((nextTab: "add" | "list" = "add") => {
     navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined });
@@ -32,7 +46,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     setAddFormDirty(false);
     onAddFormDirtyChange?.(false);
     setTab(nextTab);
-  }, [navigation, onAddFormDirtyChange]);
+  }, [navigation, onAddFormDirtyChange, setTab]);
 
   const handleAddFormDirtyChange = useCallback((dirty: boolean) => {
     setAddFormDirty(dirty);
@@ -67,13 +81,9 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   };
 
   useEffect(() => {
-    if (prefillMinutes !== undefined) setTab("add");
-  }, [prefillMinutes, route.params?.activityType, route.params?.quickEntryId]);
-
-  useEffect(() => {
     const unsubscribe = navigation.addListener("focus", () => setTab("add"));
     return unsubscribe;
-  }, [navigation]);
+  }, [navigation, setTab]);
 
   // Chừa đủ chỗ để nhãn dài có thể xuống dòng khi người dùng tăng cỡ chữ.
   const tabStyle = (active: boolean) => ({
