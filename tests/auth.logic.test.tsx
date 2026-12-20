@@ -4,7 +4,7 @@ import type { Session } from '@supabase/supabase-js';
 import { AuthApiError } from '@supabase/supabase-js';
 import { AuthProvider } from '../src/features/auth/providers/AuthProvider';
 import { useAuth } from '../src/features/auth/hooks/useAuth';
-import { supabase } from '../src/services/supabase';
+import { supabase, otpSupabase } from '../src/services/supabase';
 import { toAuthOperationError } from '../src/features/auth/services/auth.service';
 
 jest.mock('expo-linking', () => ({
@@ -19,12 +19,12 @@ jest.mock('../src/services/supabase', () => ({
       getSession: jest.fn(),
       onAuthStateChange: jest.fn(),
       signInWithPassword: jest.fn(),
-      signUp: jest.fn(),
       signOut: jest.fn(),
       startAutoRefresh: jest.fn(),
       stopAutoRefresh: jest.fn(),
     },
   },
+  otpSupabase: { auth: { signUp: jest.fn(), signOut: jest.fn(), verifyOtp: jest.fn(), resend: jest.fn(), resetPasswordForEmail: jest.fn(), getSession: jest.fn(), updateUser: jest.fn() } },
 }));
 
 const session: Session = {
@@ -55,6 +55,8 @@ beforeEach(() => {
     data: { subscription: { id: 'test', callback: jest.fn(), unsubscribe } },
   });
   jest.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: null }, error: null });
+  jest.mocked(otpSupabase.auth.signOut).mockResolvedValue({ error: null });
+  jest.mocked(otpSupabase.auth.getSession).mockResolvedValue({ data: { session: null }, error: null });
 });
 
 test('kết quả khôi phục cũ không ghi đè phiên vừa đăng nhập; hủy subscription khi tháo Provider', async () => {
@@ -113,12 +115,13 @@ test('giữ trạng thái đã đăng xuất nếu SDK xóa phiên rồi báo l�
 });
 
 test('đăng ký cần xác nhận email chưa tạo phiên đăng nhập', async () => {
-  jest.mocked(supabase.auth.signUp).mockResolvedValue({ data: { user: session.user, session: null }, error: null });
+  jest.mocked(otpSupabase.auth.signUp).mockResolvedValue({ data: { user: session.user, session: null }, error: null });
   await render(<AuthProvider><Probe /></AuthProvider>);
   await act(async () => {
     await expect(auth.signUp(' new@example.com ', 'new-password')).resolves.toEqual({ requiresEmailConfirmation: true });
   });
-  expect(supabase.auth.signUp).toHaveBeenCalledWith({ email: 'new@example.com', password: 'new-password', options: { emailRedirectTo: 'littlesteps://auth/confirm-email' } });
+  expect(otpSupabase.auth.signUp).toHaveBeenCalledWith({ email: 'new@example.com', password: 'new-password' });
+  expect(auth.otpChallenge).toEqual({ email: 'new@example.com', purpose: 'signup' });
   expect(auth.session).toBeNull();
   expect(auth.isSigningUp).toBe(false);
 });
@@ -133,12 +136,45 @@ test('không cho đổi mật khẩu qua Context nếu chưa vào luồng khôi 
 });
 
 test('phản hồi đăng ký giả lập không tạo phiên và không bị phân biệt với yêu cầu xác nhận', async () => {
-  jest.mocked(supabase.auth.signUp).mockResolvedValue({ data: { user: { ...session.user, identities: [] }, session: null }, error: null });
+  jest.mocked(otpSupabase.auth.signUp).mockResolvedValue({ data: { user: { ...session.user, identities: [] }, session: null }, error: null });
   await render(<AuthProvider><Probe /></AuthProvider>);
   await act(async () => {
     await expect(auth.signUp('existing@example.com', 'new-password')).resolves.toEqual({ requiresEmailConfirmation: true });
   });
   expect(auth.session).toBeNull();
+});
+
+test('Confirm Email tắt: không tự đăng nhập bằng phiên được tạo từ signup', async () => {
+  jest.mocked(otpSupabase.auth.signUp).mockResolvedValue({ data: { user: session.user, session }, error: null });
+  await render(<AuthProvider><Probe /></AuthProvider>);
+  await act(async () => {
+    await expect(auth.signUp('new@example.com', 'new-password')).rejects.toMatchObject({ code: 'email_confirmation_disabled' });
+  });
+  expect(otpSupabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  expect(auth.session).toBeNull();
+  expect(auth.otpChallenge).toBeNull();
+});
+
+test('chỉ cho gửi lại OTP của email đã yêu cầu, và signup dùng resend thay vì tạo tài khoản lại', async () => {
+  jest.mocked(otpSupabase.auth.signUp).mockResolvedValue({ data: { user: session.user, session: null }, error: null });
+  jest.mocked(otpSupabase.auth.resend).mockResolvedValue({ data: { user: null, session: null }, error: null });
+  await render(<AuthProvider><Probe /></AuthProvider>);
+  await act(async () => { await expect(auth.resendOtp()).rejects.toMatchObject({ code: 'otp_required' }); });
+  await act(async () => { await auth.signUp('new@example.com', 'new-password'); });
+  await act(async () => { await auth.resendOtp(); });
+  expect(otpSupabase.auth.resend).toHaveBeenCalledWith({ email: 'new@example.com', type: 'signup' });
+  expect(otpSupabase.auth.signUp).toHaveBeenCalledTimes(1);
+});
+
+test('gửi lại mã recovery gọi resetPasswordForEmail, không dùng resend signup', async () => {
+  jest.mocked(otpSupabase.auth.resetPasswordForEmail).mockResolvedValue({ data: {}, error: null });
+  await render(<AuthProvider><Probe /></AuthProvider>);
+  await act(async () => { await auth.requestPasswordReset(' reset@example.com '); });
+  await act(async () => { await auth.resendOtp(); });
+  expect(otpSupabase.auth.resetPasswordForEmail).toHaveBeenNthCalledWith(1, 'reset@example.com');
+  expect(otpSupabase.auth.resetPasswordForEmail).toHaveBeenNthCalledWith(2, 'reset@example.com');
+  expect(otpSupabase.auth.resend).not.toHaveBeenCalled();
+  expect(auth.otpChallenge).toEqual({ email: 'reset@example.com', purpose: 'recovery' });
 });
 
 test('lỗi quá giới hạn gửi email dùng thông báo chung', () => {

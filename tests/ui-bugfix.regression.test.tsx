@@ -138,7 +138,7 @@ describe('TEST GROUP A – AUTHENTICATION UI (UI-01)', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Quay lại đăng nhập' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Quên mật khẩu?' }));
     expect(screen.getByText('Khôi phục mật khẩu')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Gửi email đặt lại mật khẩu' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Gửi mã OTP' })).toBeOnTheScreen();
   });
 });
 

@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
-import * as Linking from 'expo-linking';
-import { clearAuthCallbackUrl, getEmailConfirmationRedirectUrl, matchesAuthCallback } from '../services/password-recovery';
-import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
+import { Image, StyleSheet, View } from 'react-native';
+import { AppButton, AppCard, AppInput, AppText, ScreenContainer } from '../../../components';
 import { Meadow } from '../../../components/common/Meadow';
 import { supabase } from '../../../services/supabase';
 import { COLORS, RADIUS, SPACING } from '../../../theme';
@@ -13,11 +11,13 @@ import { AuthIllustration } from '../components/AuthIllustration';
 import { useAuth } from '../hooks/useAuth';
 import { toAuthOperationError } from '../services/auth.service';
 
-const RESET_SENT = 'Nếu email này có tài khoản, bạn sẽ nhận được liên kết đặt lại mật khẩu. Hãy kiểm tra cả thư rác và mở liên kết trên cùng thiết bị hoặc trình duyệt này.';
+const SIGNUP_SUCCESS = 'Đăng ký tài khoản thành công. Vui lòng đăng nhập.';
+const RESET_SUCCESS = 'Đã đổi mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.';
+const OTP_RESENT = 'Nếu yêu cầu hợp lệ, bạn sẽ nhận được mã OTP mới. Hãy kiểm tra cả thư rác.';
 
 function Feedback({ message }: { message?: string }) {
   if (!message) return null;
-  const success = message === RESET_SENT;
+  const success = [SIGNUP_SUCCESS, RESET_SUCCESS, OTP_RESENT].includes(message);
   return (
     <AppText
       accessibilityLiveRegion="polite"
@@ -100,29 +100,17 @@ function ProfileCard({ userId }: { userId: string }) {
 }
 
 export function AuthTestScreen() {
-  const { user, passwordRecovery, isHandlingRecoveryLink } = useAuth();
-  if (isHandlingRecoveryLink) {
-    return (
-      <ScreenContainer>
-        <AuthIllustration mode="reset" />
-        <AppCard style={styles.section}>
-          <ActivityIndicator color={COLORS.primary} />
-          <AppText align="center">Đang xác minh liên kết khôi phục…</AppText>
-        </AppCard>
-      </ScreenContainer>
-    );
-  }
-  if (passwordRecovery !== 'none') return <PasswordRecoveryForm key={user?.id} />;
+  const { user } = useAuth();
   // Khi chuyển tài khoản, tạo lại biểu mẫu để xóa mật khẩu và hồ sơ cũ.
   return <AuthTestForm key={user?.id ?? 'signed-out'} />;
 }
 
-function PasswordRecoveryForm() {
-  const { user, passwordRecovery, isUpdatingPassword, isSigningOut, error, updatePassword, signOut, clearError } = useAuth();
+function PasswordRecoveryForm({ onReturn }: { onReturn: (message: string) => void }) {
+  const { recoveryEmail, passwordRecovery, isUpdatingPassword, isCancellingOtp, error, updatePassword, cancelOtp, clearError } = useAuth();
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [message, setMessage] = useState('');
-  const busy = isUpdatingPassword || isSigningOut;
+  const busy = isUpdatingPassword || isCancellingOtp;
 
   async function save() {
     clearError();
@@ -135,6 +123,7 @@ function PasswordRecoveryForm() {
       await updatePassword(password);
       setPassword('');
       setConfirmation('');
+      onReturn(RESET_SUCCESS);
     } catch (saveError) {
       setMessage(toAuthOperationError(saveError).message);
     }
@@ -143,7 +132,8 @@ function PasswordRecoveryForm() {
   async function leave() {
     setMessage('');
     try {
-      await signOut();
+      await cancelOtp();
+      onReturn(passwordRecovery === 'complete' ? RESET_SUCCESS : '');
     } catch (logoutError) {
       setMessage(toAuthOperationError(logoutError).message);
     }
@@ -154,7 +144,7 @@ function PasswordRecoveryForm() {
       <AuthIllustration mode="reset" />
       <View style={styles.form}>
         <AppText accessibilityRole="header" variant="heading" weight="bold">Đặt lại mật khẩu</AppText>
-        <AppText variant="bodySmall" color={COLORS.textSecondary}>Email: {user?.email}</AppText>
+        <AppText variant="bodySmall" color={COLORS.textSecondary}>Email: {recoveryEmail}</AppText>
         {passwordRecovery === 'complete' ? (
           <AppText color={COLORS.success} weight="600">
             Đã đổi mật khẩu thành công. Hãy quay lại đăng nhập bằng mật khẩu mới.
@@ -193,7 +183,7 @@ function PasswordRecoveryForm() {
           </>
         )}
         <AppButton
-          title={passwordRecovery === 'complete' ? 'Quay lại đăng nhập' : 'Hủy và đăng xuất'}
+          title={passwordRecovery === 'complete' ? 'Quay lại đăng nhập' : 'Hủy và quay lại đăng nhập'}
           variant="outline"
           debounceMs={0}
           disabled={busy}
@@ -206,9 +196,96 @@ function PasswordRecoveryForm() {
   );
 }
 
+function EmailOtpForm({ onReturn }: { onReturn: (message: string) => void }) {
+  const { otpChallenge, verifyOtp, resendOtp, cancelOtp, isVerifyingOtp, isResendingOtp, isCancellingOtp, error, clearError } = useAuth();
+  const [token, setToken] = useState('');
+  const [message, setMessage] = useState('');
+  // Thời gian chờ trên giao diện để hạn chế bấm liên tục; Supabase vẫn thực thi rate limit.
+  const [remaining, setRemaining] = useState(60);
+  const [resendAvailableAt, setResendAvailableAt] = useState(() => Date.now() + 60_000);
+  const busy = isVerifyingOtp || isResendingOtp || isCancellingOtp;
+  useEffect(() => {
+    // Dựa trên thời gian thực để khi iOS trở lại từ app Mail, không phải đếm lại
+    // thời gian JS bị tạm dừng trong nền.
+    const update = () => setRemaining(Math.max(0, Math.ceil((resendAvailableAt - Date.now()) / 1000)));
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [resendAvailableAt]);
+
+  if (!otpChallenge) return null;
+  const { email, purpose } = otpChallenge;
+
+  async function confirm() {
+    setMessage('');
+    clearError();
+    try {
+      const verifiedPurpose = await verifyOtp(token);
+      setToken('');
+      if (verifiedPurpose === 'signup') onReturn(SIGNUP_SUCCESS);
+    } catch (verifyError) {
+      setMessage(toAuthOperationError(verifyError).message);
+    }
+  }
+
+  async function resend() {
+    setMessage('');
+    clearError();
+    try {
+      await resendOtp();
+      setToken('');
+      setRemaining(60);
+      setResendAvailableAt(Date.now() + 60_000);
+      setMessage(OTP_RESENT);
+    } catch (resendError) {
+      setMessage(toAuthOperationError(resendError).message);
+    }
+  }
+
+  async function cancel() {
+    setMessage('');
+    clearError();
+    try {
+      await cancelOtp();
+      onReturn('');
+    } catch (cancelError) {
+      setMessage(toAuthOperationError(cancelError).message);
+    }
+  }
+
+  return (
+    <ScreenContainer>
+      <AuthIllustration mode="email" />
+      <View style={styles.form}>
+        <AppText variant="heading" weight="bold" accessibilityRole="header">
+          {purpose === 'signup' ? 'Xác nhận email' : 'Xác minh mã khôi phục'}
+        </AppText>
+        <AppCard tone="mint">
+          <AppText selectable>
+            {purpose === 'signup'
+              ? `Nếu ${email} đủ điều kiện đăng ký, bạn sẽ nhận được mã OTP. Hãy kiểm tra hộp thư và thư rác. Nếu đã có tài khoản, hãy đăng nhập hoặc đặt lại mật khẩu.`
+              : `Nếu ${email} có tài khoản, bạn sẽ nhận được mã OTP đặt lại mật khẩu. Hãy kiểm tra cả thư rác.`}
+          </AppText>
+        </AppCard>
+        <AppText variant="bodySmall" weight="600">Mã OTP</AppText>
+        <AppInput accessibilityLabel="Mã OTP" placeholder="Nhập mã trong email" value={token}
+          onChangeText={value => setToken(value.replace(/[^0-9]/g, ''))}
+          keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode"
+          autoCorrect={false} maxLength={10} editable={!busy} />
+        <Feedback message={message || error?.message} />
+        <AppButton title="Xác minh mã OTP" disabled={busy || token.length < 6} debounceMs={0} onPress={() => { void confirm(); }} />
+        <AppButton title={remaining > 0 ? `Gửi lại mã (${remaining}s)` : 'Gửi lại mã'}
+          variant="outline" disabled={busy || remaining > 0} debounceMs={0} onPress={() => { void resend(); }} />
+        <AppButton title="Quay lại đăng nhập" variant="outline" disabled={busy} debounceMs={0} onPress={() => { void cancel(); }} />
+        {busy && <AppText variant="bodySmall" color={COLORS.textSecondary}>Đang gửi yêu cầu…</AppText>}
+      </View>
+    </ScreenContainer>
+  );
+}
+
 function AuthTestForm() {
   const { user, isInitializing, isSigningIn, isSigningUp, isSigningOut, isSendingPasswordReset,
-    error, signIn, signUp, signOut, requestPasswordReset, clearError } = useAuth();
+    error, signIn, signUp, signOut, requestPasswordReset, clearError, otpChallenge, passwordRecovery } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -217,31 +294,14 @@ function AuthTestForm() {
   const [message, setMessage] = useState('');
   const busy = isInitializing || isSigningIn || isSigningUp || isSigningOut || isSendingPasswordReset;
 
-  const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
-
-  useEffect(() => {
-    if (user) return;
-    let active = true;
-    const handleConfirmation = (value: string | null) => {
-      if (!active || !value || !matchesAuthCallback(value, getEmailConfirmationRedirectUrl())) return;
-      const url = new URL(value);
-      const failed = url.searchParams.has('error') || new URLSearchParams(url.hash.slice(1)).has('error');
-      // Liên kết xác nhận chỉ đưa người dùng về màn hình đăng nhập, không tự tạo phiên.
-      clearAuthCallbackUrl(value);
-      setAwaitingConfirmation(false);
-      setIsRegistering(false);
-      setIsForgotPassword(false);
-      setPassword('');
-      setConfirmPassword('');
-      setMessage(failed ? 'Liên kết xác nhận không hợp lệ hoặc đã hết hạn.' : '');
-    };
-    const subscription = Linking.addEventListener('url', ({ url }) => handleConfirmation(url));
-    void Linking.getInitialURL().then(handleConfirmation).catch(() => {});
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, [user]);
+  function returnToLogin(notice: string) {
+    setIsRegistering(false);
+    setIsForgotPassword(false);
+    setEmail(email.trim());
+    setPassword('');
+    setConfirmPassword('');
+    setMessage(notice);
+  }
 
   async function submit() {
     setMessage('');
@@ -249,7 +309,7 @@ function AuthTestForm() {
     if (isForgotPassword) {
       try {
         await requestPasswordReset(email);
-        setMessage(RESET_SENT);
+        returnToLogin('');
       } catch (resetError) {
         setMessage(toAuthOperationError(resetError).message);
       }
@@ -261,8 +321,8 @@ function AuthTestForm() {
     }
     try {
       if (isRegistering) {
-        const result = await signUp(email, password);
-        setAwaitingConfirmation(result.requiresEmailConfirmation);
+        await signUp(email, password);
+        returnToLogin('');
       } else {
         await signIn(email, password);
       }
@@ -273,26 +333,8 @@ function AuthTestForm() {
     }
   }
 
-  if (awaitingConfirmation && !user) {
-    return (
-      <ScreenContainer>
-        <AuthIllustration mode="email" />
-        <View style={styles.form}>
-          <AppText variant="heading" weight="bold" accessibilityRole="header">Xác nhận email</AppText>
-          <AppCard tone="mint" style={styles.confirmation}>
-            <AppText accessibilityLiveRegion="polite" selectable>
-              {`Nếu ${email.trim()} đủ điều kiện đăng ký, bạn sẽ nhận được email xác nhận. Hãy kiểm tra hộp thư và thư rác. Nếu đã có tài khoản, vui lòng đăng nhập hoặc đặt lại mật khẩu.`}
-            </AppText>
-          </AppCard>
-          <AppButton title="Đến đăng nhập" onPress={() => {
-            setAwaitingConfirmation(false);
-            setIsRegistering(false);
-            setEmail(email.trim());
-          }} />
-        </View>
-      </ScreenContainer>
-    );
-  }
+  if (!user && passwordRecovery !== 'none') return <PasswordRecoveryForm onReturn={returnToLogin} />;
+  if (!user && otpChallenge) return <EmailOtpForm onReturn={returnToLogin} />;
 
   async function logout() {
     setMessage('');
@@ -332,23 +374,18 @@ function AuthTestForm() {
     );
   }
 
-  const checkEmail = message === RESET_SENT;
   return (
     <ScreenContainer>
-      <AuthIllustration mode={checkEmail ? 'email' : isForgotPassword ? 'forgot' : undefined} />
+      <AuthIllustration mode={isForgotPassword ? 'forgot' : undefined} />
       <View style={styles.form}>
         <AppText variant="heading" weight="bold" accessibilityRole="header">
-          {checkEmail ? 'Kiểm tra email' : isForgotPassword ? 'Khôi phục mật khẩu' : isRegistering ? 'Đăng ký' : 'Chào mừng trở lại'}
+          {isForgotPassword ? 'Khôi phục mật khẩu' : isRegistering ? 'Đăng ký' : 'Chào mừng trở lại'}
         </AppText>
-        {checkEmail ? (
-          <Feedback message={message} />
-        ) : (
           <AppText variant="bodySmall" color={COLORS.textSecondary}>
-            {isForgotPassword ? 'Nhập email đã đăng ký để nhận liên kết đặt lại mật khẩu.'
+            {isForgotPassword ? 'Nhập email đã đăng ký để nhận mã OTP đặt lại mật khẩu.'
               : isRegistering ? 'Tạo tài khoản để theo dõi những lần vận động mỗi ngày.'
               : 'Đăng nhập để xem nhật ký và lịch nhắc của bạn.'}
           </AppText>
-        )}
         {isInitializing && <AppText variant="bodySmall" color={COLORS.textSecondary}>Đang kiểm tra phiên…</AppText>}
         <AuthField
           accessibilityLabel="Email"
@@ -385,10 +422,10 @@ function AuthTestForm() {
             editable={!busy}
           />
         )}
-        {!checkEmail && <Feedback message={message || error?.message} />}
+        <Feedback message={message || error?.message} />
         <AppButton
-          title={message === RESET_SENT ? 'Gửi lại email' : isForgotPassword ? 'Gửi email đặt lại mật khẩu' : isRegistering ? 'Đăng ký' : 'Đăng nhập'}
-          variant={checkEmail ? 'outline' : 'primary'}
+          title={isForgotPassword ? 'Gửi mã OTP' : isRegistering ? 'Đăng ký' : 'Đăng nhập'}
+          variant="primary"
           debounceMs={0}
           disabled={busy}
           onPress={() => { void submit(); }}
@@ -411,8 +448,8 @@ function AuthTestForm() {
         )}
         <AppButton
           title={isRegistering || isForgotPassword ? 'Quay lại đăng nhập' : 'Tạo tài khoản'}
-          style={checkEmail ? undefined : styles.secondary}
-          variant={checkEmail ? 'primary' : 'outline'}
+          style={styles.secondary}
+          variant="outline"
           debounceMs={0}
           disabled={busy}
           onPress={() => {
@@ -434,7 +471,6 @@ function AuthTestForm() {
 
 const styles = StyleSheet.create({
   section: { gap: SPACING.md },
-  confirmation: { marginBottom: 0 },
   form: { gap: SPACING.md, paddingTop: SPACING.lg, paddingBottom: SPACING.xl },
   profile: { overflow: 'hidden', gap: SPACING.sm },
   // Để email dài xuống dòng mà vẫn nằm phía trên phần đồi sáng.

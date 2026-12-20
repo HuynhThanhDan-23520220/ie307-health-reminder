@@ -21,3 +21,15 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
     flowType: 'pkce',
   },
 });
+
+// OTP chỉ xác minh quyền truy cập email. Phiên tạm không được dùng để vào AppNavigator
+// hoặc lưu vào AsyncStorage/localStorage; khóa riêng cũng tránh chia sẻ session trên Web.
+export const otpSupabase = createClient(supabaseUrl, supabaseKey, {
+  auth: {
+    storageKey: 'littlesteps-email-otp',
+    persistSession: false,
+    autoRefreshToken: false,
+    detectSessionInUrl: false,
+    flowType: 'implicit',
+  },
+});

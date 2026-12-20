@@ -15,9 +15,9 @@ import { AuthTestScreen } from './src/features/auth/screens/AuthTestScreen';
 import { AppNavigator } from './src/app/AppNavigator';
 
 function Root() {
-  const { session, isInitializing, isHandlingRecoveryLink, passwordRecovery } = useAuth();
+  const { session, isInitializing } = useAuth();
   if (isInitializing) return null;
-  if (!session || isHandlingRecoveryLink || passwordRecovery !== 'none') {
+  if (!session) {
     return <AuthTestScreen />;
   }
 
