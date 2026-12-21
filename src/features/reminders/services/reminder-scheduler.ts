@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import { newRequestId } from '../../../utils/requestId';
 import {
   REMINDER_CATEGORY_ID,
   REMINDER_CHANNEL_ID,
@@ -115,9 +116,11 @@ export async function scheduleSnooze(scheduleId: string, userId: string) {
 
 /** Nút "Nhắc thử sau 10 giây" để demo nhanh, không cần đợi đến giờ thật. */
 export async function scheduleTestReminder(userId: string) {
+  // Mỗi lượt nhắc thử là một thông báo riêng, kể cả khi thử nhiều lần trong ngày.
+  const testId = `test-${newRequestId()}`;
   await Notifications.scheduleNotificationAsync({
-    identifier: 'rem:test:0',
-    content: buildReminderContent({ id: 'test', user_id: userId }),
+    identifier: reminderNotificationId(testId, 0),
+    content: buildReminderContent({ id: testId, user_id: userId }),
     trigger: {
       type: SchedulableTriggerInputTypes.TIME_INTERVAL,
       seconds: TEST_REMINDER_SECONDS,

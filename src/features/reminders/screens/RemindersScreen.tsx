@@ -12,6 +12,7 @@ import { AppButton, AppCard, AppText, ScreenContainer } from '../../../component
 import { COLORS, FONTS, RADIUS, SPACING, useAppTheme } from '../../../theme';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { DAY_LABELS, ReminderForm, validateReminderForm } from '../components/ReminderForm';
+import { TEST_REMINDER_SECONDS } from '../constants';
 import { ReminderEditingContext } from '../reminder-editing-context';
 import {
   ReminderSchedule,
@@ -48,11 +49,17 @@ export const RemindersScreen: React.FC = () => {
   const [items, setItems] = useState<ReminderSchedule[]>([]);
   const [creating, setCreating] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [testNotice, setTestNotice] = useState(false);
+  const testNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [needExactAlarm, setNeedExactAlarm] = useState(false);
   const [pending, setPending] = useState<Record<string, PendingAction>>({});
   const [itemMessages, setItemMessages] = useState<Record<string, string>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
+
+  useEffect(() => () => {
+    if (testNoticeTimer.current !== null) clearTimeout(testNoticeTimer.current);
+  }, []);
 
   // --- Tự cuộn khung sửa ra giữa màn hình ---
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -140,11 +147,17 @@ export const RemindersScreen: React.FC = () => {
 
   const onTest = async () => {
     if (!user) return;
+    if (testNoticeTimer.current !== null) clearTimeout(testNoticeTimer.current);
+    setTestNotice(false);
     setTesting(true);
     setMessage(null);
     try {
       await scheduleTestReminder(user.id);
-      setMessage('Sẽ nhắc thử sau 10 giây, hãy ra màn hình chính.');
+      setTestNotice(true);
+      testNoticeTimer.current = setTimeout(() => {
+        setTestNotice(false);
+        testNoticeTimer.current = null;
+      }, TEST_REMINDER_SECONDS * 1000);
     } catch (e) {
       setMessage(errorText(e, 'Không đặt được nhắc thử.'));
     } finally {
@@ -276,6 +289,11 @@ export const RemindersScreen: React.FC = () => {
           />
         }
       />
+      {testNotice && (
+        <AppText variant="bodySmall" weight="600" color={COLORS.primary} style={styles.messageText} accessibilityLiveRegion="polite">
+          Sẽ nhắc thử sau 10 giây, hãy ra màn hình chính.
+        </AppText>
+      )}
       {message && (
         <AppText variant="bodySmall" weight="600" color={COLORS.primary} style={styles.messageText} accessibilityLiveRegion="polite">
           {message}

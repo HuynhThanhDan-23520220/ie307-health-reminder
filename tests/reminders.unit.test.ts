@@ -9,8 +9,14 @@ import {
   cancelAllReminders,
   nextOccurrence,
   scheduleSnooze,
+  scheduleTestReminder,
   toExpoWeekday,
 } from '../src/features/reminders/services/reminder-scheduler';
+
+jest.mock('expo-crypto', () => {
+  let sequence = 0;
+  return { randomUUID: () => `test-uuid-${++sequence}` };
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -56,6 +62,16 @@ describe('toExpoWeekday', () => {
 });
 
 describe('applySchedule & scheduleSnooze (tình huống 3 & 7)', () => {
+  test('mỗi lần nhắc thử có mã riêng và vẫn đặt sau 10 giây', async () => {
+    await scheduleTestReminder('user-1');
+    await scheduleTestReminder('user-1');
+    const [first, second] = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls.map(([request]) => request);
+    expect(first.identifier).not.toBe(second.identifier);
+    expect(first.content.data?.scheduleId).not.toBe(second.content.data?.scheduleId);
+    expect(first.trigger).toMatchObject({ type: 'timeInterval', seconds: 10 });
+    expect(second.trigger).toMatchObject({ type: 'timeInterval', seconds: 10 });
+  });
+
   test('đổi/bật lịch nhắc hủy toàn bộ lịch cũ trước rồi mới đặt trigger WEEKLY theo số ngày chọn', async () => {
     await applySchedule({
       id: 'sched-1',

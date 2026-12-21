@@ -441,6 +441,11 @@ test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng b
   expect(await screen.findByText('Tạo lịch nhắc mới')).toBeOnTheScreen();
   expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
 
+  await fireEvent.press(screen.getByRole('button', { name: 'Nhắc thử sau 10 giây' }));
+  expect(await screen.findByText('Sẽ nhắc thử sau 10 giây, hãy ra màn hình chính.')).toBeOnTheScreen();
+  await act(() => jest.advanceTimersByTimeAsync(10000));
+  expect(screen.queryByText('Sẽ nhắc thử sau 10 giây, hãy ra màn hình chính.')).toBeNull();
+
   // Chuyển sang Trang chủ rồi quay lại Lịch nhắc: không đồng bộ lại toàn bộ lịch
   await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
   await fireEvent.press(screen.getByRole('button', { name: /^Lịch nhắc, tab/ }));
