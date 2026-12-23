@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useRef, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { AppButton, AppCard, AppText } from '../../components';
@@ -7,12 +8,12 @@ import { useWaterDay } from './useWaterDay';
 import { WaterForm } from './WaterForm';
 import { waterRepo, type WaterLog } from './waterRepo';
 
-export function WaterLogScreen() {
+export function WaterLogScreen({ header }: { header?: ReactNode } = {}) {
   const { user } = useAuth();
-  return user ? <WaterJournal key={user.id} userId={user.id}/> : <AppText>Đăng nhập để ghi nước uống.</AppText>;
+  return user ? <WaterJournal key={user.id} userId={user.id} header={header}/> : <View>{header}<AppText>Đăng nhập để ghi nước uống.</AppText></View>;
 }
 
-function WaterJournal({ userId }: { userId: string }) {
+function WaterJournal({ userId, header }: { userId: string; header?: ReactNode }) {
   const [offset, setOffset] = useState(0);
   const { data, loading, error, reload } = useWaterDay(userId, offset);
   const [editing, setEditing] = useState<WaterLog | null>(null);
@@ -32,6 +33,7 @@ function WaterJournal({ userId }: { userId: string }) {
     ]);
   }
   return <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: SPACING.md, paddingBottom: SPACING.xxxl }}>
+    {header}
     <AppCard tone="plain" style={{ gap: SPACING.md }}>
       <AppText variant="subtitle" weight="bold">{editing ? 'Sửa nước uống' : 'Ghi nước uống'}</AppText>
       <WaterForm key={editing?.id ?? 'add'} item={editing ?? undefined} onSaved={() => { setEditing(null); reload(); }} onCancel={editing ? () => setEditing(null) : undefined}/>

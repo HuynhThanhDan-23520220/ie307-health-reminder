@@ -71,7 +71,7 @@ function PasswordRecoveryForm({ onReturn }: { onReturn: (message: string) => voi
   }
 
   return (
-    <ScreenContainer>
+    <ScreenContainer title="Tài khoản">
       <AuthIllustration mode="reset" />
       <View style={styles.form}>
         <AppText accessibilityRole="header" variant="heading" weight="bold">Đặt lại mật khẩu</AppText>
@@ -185,7 +185,7 @@ function EmailOtpForm({ onReturn }: { onReturn: (message: string) => void }) {
   }
 
   return (
-    <ScreenContainer>
+    <ScreenContainer title="Tài khoản">
       <AuthIllustration mode="email" />
       <View style={styles.form}>
         <AppText variant="heading" weight="bold" accessibilityRole="header">
@@ -278,7 +278,7 @@ function AuthTestForm() {
 
   if (user) {
     return (
-      <ScreenContainer>
+      <ScreenContainer title="Tài khoản">
         <AppCard backgroundColor={COLORS.primary} borderColor="transparent" style={styles.profile}>
           <View pointerEvents="none" style={styles.hills}><Meadow /></View>
           <Image source={require('../../../../assets/brand/icon.png')} style={styles.avatar} accessible={false} />
@@ -307,7 +307,7 @@ function AuthTestForm() {
   }
 
   return (
-    <ScreenContainer>
+    <ScreenContainer title="Tài khoản">
       <AuthIllustration mode={isForgotPassword ? 'forgot' : undefined} />
       <View style={styles.form}>
         <AppText variant="heading" weight="bold" accessibilityRole="header">
@@ -409,7 +409,7 @@ const styles = StyleSheet.create({
   email: { marginBottom: 42 },
   hills: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 50 },
   avatar: { width: 64, height: 64, borderRadius: RADIUS.xl },
-  logout: { backgroundColor: COLORS.accentLight, borderColor: 'transparent' },
+  logout: { marginTop: SPACING.sm, backgroundColor: COLORS.accentLight, borderColor: 'transparent' },
   feedback: { padding: SPACING.md, borderRadius: RADIUS.md },
   secondary: { backgroundColor: COLORS.primaryLight, borderColor: 'transparent' },
   forgot: { backgroundColor: 'transparent', borderColor: 'transparent', minHeight: 48 },

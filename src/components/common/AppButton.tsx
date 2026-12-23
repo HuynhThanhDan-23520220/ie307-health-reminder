@@ -149,7 +149,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
 
         <AppText
           variant="body"
-          weight="bold"
+          weight="600"
           color={foreground}
           align="center"
           textBreakStrategy="simple"
@@ -164,9 +164,9 @@ export const AppButton: React.FC<AppButtonProps> = ({
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 52,
+    minHeight: 48,
     flexDirection: 'row',
-    paddingVertical: SPACING.sm + 2,
+    paddingVertical: SPACING.sm,
     paddingHorizontal: SPACING.lg,
     borderRadius: RADIUS.lg,
     borderWidth: 1,

@@ -22,6 +22,10 @@ enableScreens(false);
 test('form lịch mới gửi đủ cấu hình và xóa cột không dùng khi đổi về fixed', async () => {
   const submit = jest.fn();
   await render(<SafeAreaProvider><LayoutProvider><ReminderForm initialTime="08:00" initialDays={[1, 2]} initialOptions={{ reminder_type: 'water', schedule_type: 'interval', interval_minutes: 120, end_time: '17:00:00', quiet_start_time: '12:00:00', quiet_end_time: '13:00:00' }} submitLabel="Lưu cấu hình" saving={false} onSubmit={submit} /></LayoutProvider></SafeAreaProvider>);
+  for (const label of ['Vận động', 'Uống nước', 'Giờ cố định', 'Theo khoảng giờ', 'Không bật', 'Bật giờ yên lặng']) {
+    const option = screen.getByRole('button', { name: label });
+    expect(StyleSheet.flatten(option.props.style)).toMatchObject({ flex: 1, minWidth: 0, minHeight: 48 });
+  }
   expect(screen.getByRole('button', { name: 'Uống nước' }).props.accessibilityState.selected).toBe(true);
   expect(screen.getByLabelText('Khoảng lặp (phút)')).toHaveDisplayValue('120');
   await fireEvent.press(screen.getByRole('button', { name: 'Giờ cố định' }));
@@ -622,7 +626,7 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
 
     // Sang Nhật ký hôm nay và xóa hết bản ghi test
     await act(() => jest.advanceTimersByTimeAsync(601));
-    await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
     // Phải xác nhận bỏ bản nháp trước khi chuyển sang danh sách.
     const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ nội dung');
     expect(discard?.onPress).toBeDefined();
@@ -640,17 +644,17 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
     // Quay lại Ghi vận động nhiều lần sau khi xóa: label giờ và nút Đặt về bây giờ vẫn đầy đủ
     for (let i = 0; i < 3; i += 1) {
       await act(() => jest.advanceTimersByTimeAsync(601));
-      await fireEvent.press(screen.getByRole('button', { name: 'Ghi vận động' }));
+      await fireEvent.press(screen.getByRole('tab', { name: 'Ghi vận động' }));
       expect(await screen.findByText('Giờ : Phút (24 giờ)')).toBeOnTheScreen();
       expect(screen.getByRole('button', { name: 'Đặt về bây giờ' })).toBeOnTheScreen();
 
       await act(() => jest.advanceTimersByTimeAsync(601));
-      await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+      await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
     }
 
     // Trong form đang nhập: bấm "Đặt về bây giờ" không làm mất thời lượng hoặc ghi chú
     await act(() => jest.advanceTimersByTimeAsync(601));
-    await fireEvent.press(screen.getByRole('button', { name: 'Ghi vận động' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Ghi vận động' }));
     await fireEvent.changeText(await screen.findByLabelText('Thời lượng vận động, đơn vị phút'), '25');
     await fireEvent.changeText(screen.getByPlaceholderText('Ví dụ: đi bộ quanh công viên'), 'Chạy bộ nhẹ');
     await fireEvent.press(screen.getByRole('button', { name: 'Đặt về bây giờ' }));

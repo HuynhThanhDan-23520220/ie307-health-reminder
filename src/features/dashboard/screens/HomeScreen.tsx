@@ -54,7 +54,7 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
   const twoColumns = responsive.useTwoColumnRow;
 
   return (
-    <ScreenContainer contentContainerStyle={styles.page}>
+    <ScreenContainer title="LittleSteps" home contentContainerStyle={styles.page}>
       <View style={styles.greeting}>
         <View style={styles.greetingText}>
           <AppText variant="heading" weight="bold" accessibilityRole="header">

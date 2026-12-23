@@ -1,11 +1,13 @@
+import type { ReactNode } from 'react';
 import { activityRepo, Activity } from "../activityRepo";
 import ActivityForm from "../components/ActivityForm";
 
-type Props = { activity: Activity; onDone: () => void; onCancel: () => void };
+type Props = { header?: ReactNode; activity: Activity; onDone: () => void; onCancel: () => void };
 
-export default function EditActivityScreen({ activity, onDone, onCancel }: Props) {
+export default function EditActivityScreen({ header, activity, onDone, onCancel }: Props) {
   return (
     <ActivityForm
+      header={header}
       key={activity.id}
       submitLabel="Lưu thay đổi"
       initial={{

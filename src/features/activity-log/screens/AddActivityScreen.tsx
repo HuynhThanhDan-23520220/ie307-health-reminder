@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useRef } from "react";
 import { activityRepo } from "../activityRepo";
 import { newRequestId } from "../../../utils/requestId";
@@ -5,6 +6,7 @@ import ActivityForm from "../components/ActivityForm";
 import type { ActivityType } from "../activitySchema";
 
 type Props = {
+  header?: ReactNode;
   prefillMinutes?: number;
   prefillNote?: string;
   prefillType?: ActivityType;
@@ -14,11 +16,12 @@ type Props = {
   onDone?: (savedMinutes: number) => void;
 };
 
-export default function AddActivityScreen({ prefillMinutes, prefillNote, prefillType, prefillKey, formKey, onDirtyChange, onDone }: Props) {
+export default function AddActivityScreen({ header, prefillMinutes, prefillNote, prefillType, prefillKey, formKey, onDirtyChange, onDone }: Props) {
   const requestId = useRef(newRequestId());
 
   return (
     <ActivityForm
+      header={header}
       key={`${prefillMinutes ?? "default"}-${prefillNote ?? ""}-${prefillType ?? ""}-${prefillKey ?? ""}-${formKey ?? 0}`}
       initial={{
         ...(prefillMinutes !== undefined ? { durationMinutes: prefillMinutes } : {}),

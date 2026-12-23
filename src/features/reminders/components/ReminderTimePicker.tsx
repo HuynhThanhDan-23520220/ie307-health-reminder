@@ -230,7 +230,7 @@ function TimeDialog({ value, onChange, onClose }: PickerProps & { onClose: () =>
 export function ReminderTimePicker({ value, onChange, disabled = false, accessibilityLabel = 'Chọn giờ nhắc' }: PickerProps) {
   const [open, setOpen] = useState(false);
   return (
-    <View>
+    <View style={styles.picker}>
       <Pressable
         disabled={disabled}
         accessibilityRole="button"
@@ -261,9 +261,10 @@ export function ReminderTimePicker({ value, onChange, disabled = false, accessib
 }
 
 const styles = StyleSheet.create({
+  picker: { marginTop: SPACING.sm },
   trigger: {
     backgroundColor: COLORS.hydrationLight, borderRadius: RADIUS.xl, overflow: 'hidden',
-    paddingTop: SPACING.md, paddingBottom: SPACING.xxxl, alignItems: 'center',
+    paddingTop: SPACING.md, paddingBottom: SPACING.xxl, alignItems: 'center',
   },
   // Giữ phần đồi phía dưới để không che giờ khi người dùng tăng cỡ chữ.
   hills: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 34 },

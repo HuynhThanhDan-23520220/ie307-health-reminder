@@ -101,10 +101,10 @@ export function ProfileCard({ userId }: { userId: string }) {
       {!!message && <AppText color={COLORS.primary} accessibilityLiveRegion="polite">{message}</AppText>}
       {!!error && <AppText color={COLORS.danger} accessibilityLiveRegion="polite">{error}</AppText>}
       {!loading && !editing && (
-        <>
+        <View style={styles.actions}>
           {profile && <AppButton title="Chỉnh sửa hồ sơ" onPress={() => { reset(toProfileForm(profile)); setEditing(true); setError(''); setMessage(''); }} />}
           <AppButton title={profile ? 'Tải lại hồ sơ' : 'Đọc hồ sơ'} variant="outline" onPress={() => { void load(); }} />
-        </>
+        </View>
       )}
       {editing && (
         <View style={styles.section}>
@@ -142,4 +142,5 @@ export function ProfileCard({ userId }: { userId: string }) {
 const styles = StyleSheet.create({
   section: { gap: SPACING.md },
   field: { gap: SPACING.xs },
+  actions: { gap: SPACING.sm },
 });

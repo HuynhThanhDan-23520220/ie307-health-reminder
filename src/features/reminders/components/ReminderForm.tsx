@@ -59,7 +59,7 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
   const choice = (label: string, active: boolean, select: () => void) => (
     <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: active }} disabled={saving}
       onPress={select} style={[styles.choice, active && styles.dayActive]}>
-      <AppText weight="600" color={active ? COLORS.primaryDark : COLORS.textMuted}>{label}</AppText>
+      <AppText weight="600" align="center" color={active ? COLORS.primaryDark : COLORS.textMuted}>{label}</AppText>
     </Pressable>
   );
 
@@ -146,8 +146,8 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
 };
 
 const styles = StyleSheet.create({
-  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
-  choice: { flexGrow: 1, minHeight: MIN_TOUCH_TARGET_SIZE, padding: SPACING.sm, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center' },
+  choices: { flexDirection: 'row', alignItems: 'stretch', gap: SPACING.sm },
+  choice: { flex: 1, minWidth: 0, minHeight: MIN_TOUCH_TARGET_SIZE, padding: SPACING.sm, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center' },
   input: { minHeight: MIN_TOUCH_TARGET_SIZE, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.lg, padding: SPACING.md, color: COLORS.textPrimary, backgroundColor: COLORS.surface },
   fieldHint: {
     marginTop: SPACING.md,

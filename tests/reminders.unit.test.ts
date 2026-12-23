@@ -1,8 +1,11 @@
+import { Platform } from 'react-native';
+import { isRunningInExpoGo } from 'expo';
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_OPTIONS, dailyReminderMinutes, validateSchedule, assertWeeklyCapacity } from '../src/features/reminders/reminder-schema';
 import {
   REMINDER_CATEGORY_ID,
+  REMINDER_CHANNEL_ID,
   WATER_REMINDER_CATEGORY_ID,
   SNOOZE_MINUTES,
   snoozeNotificationId,
@@ -22,7 +25,10 @@ jest.mock('expo-crypto', () => {
 });
 jest.mock('../src/services/supabase', () => ({ supabase: { from: jest.fn() } }));
 
+jest.mock('expo', () => ({ ...jest.requireActual('expo'), isRunningInExpoGo: jest.fn(() => false) }));
+
 beforeEach(() => {
+  jest.mocked(isRunningInExpoGo).mockReturnValue(false);
   jest.clearAllMocks();
 });
 
@@ -180,4 +186,23 @@ describe('applySchedule & scheduleSnooze (tình huống 3 & 7)', () => {
     expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
     expect(Notifications.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
   });
+});
+
+
+test('Expo Go Android không gửi channelId riêng ở lịch tuần, nhắc thử và hoãn; APK vẫn dùng channel riêng', async () => {
+  const platform = jest.replaceProperty(Platform, 'OS', 'android');
+  try {
+    jest.mocked(isRunningInExpoGo).mockReturnValue(true);
+    await applySchedule({ id: 'go-1', user_id: 'u', local_time: '09:00', days_of_week: [1], enabled: true });
+    await scheduleTestReminder('u');
+    await scheduleSnooze('go-1', 'u');
+    const requests = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls.map(([request]) => request);
+    expect(requests).toHaveLength(3);
+    for (const request of requests) expect(request.trigger).not.toHaveProperty('channelId');
+    jest.mocked(isRunningInExpoGo).mockReturnValue(false);
+    await scheduleTestReminder('u');
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenLastCalledWith(expect.objectContaining({
+      trigger: expect.objectContaining({ channelId: REMINDER_CHANNEL_ID }),
+    }));
+  } finally { platform.restore(); }
 });

@@ -7,10 +7,10 @@ import {
   ACTION_WATER_250,
   ACTION_WATER_500,
   REMINDER_CATEGORY_ID,
-  REMINDER_CHANNEL_ID,
   REMINDER_CHANNEL_NAME,
   WATER_REMINDER_CATEGORY_ID,
 } from '../constants';
+import { getReminderChannelId } from './notification-channel';
 
 export type NotificationReadiness = {
   /** Người dùng cho phép hiện thông báo. */
@@ -50,7 +50,25 @@ async function isExactAlarmAllowed() {
  * - Android: tạo channel.
  * - Cả 2 nền tảng: đăng ký category chứa 2 nút Hoàn thành / Hoãn.
  */
-export async function ensureNotificationSetup(): Promise<NotificationReadiness> {
+let setupInFlight: Promise<NotificationReadiness> | null = null;
+
+export function ensureNotificationSetup(): Promise<NotificationReadiness> {
+  if (!setupInFlight) {
+    setupInFlight = performNotificationSetup().finally(() => { setupInFlight = null; });
+  }
+  return setupInFlight;
+}
+
+async function performNotificationSetup(): Promise<NotificationReadiness> {
+  const channelId = getReminderChannelId();
+  if (Platform.OS === 'android' && channelId) {
+    await Notifications.setNotificationChannelAsync(channelId, {
+      name: REMINDER_CHANNEL_NAME,
+      importance: AndroidImportance.HIGH,
+      vibrationPattern: [0, 250, 250, 250],
+    });
+  }
+
   let permission = await Notifications.getPermissionsAsync();
   if (!permission.granted && permission.canAskAgain) {
     permission = await Notifications.requestPermissionsAsync();
@@ -58,14 +76,6 @@ export async function ensureNotificationSetup(): Promise<NotificationReadiness> 
   const granted =
     permission.granted ||
     permission.ios?.status === IosAuthorizationStatus.PROVISIONAL;
-
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
-      name: REMINDER_CHANNEL_NAME,
-      importance: AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250],
-    });
-  }
 
   await Notifications.setNotificationCategoryAsync(REMINDER_CATEGORY_ID, [
     // opensAppToForeground: false → bấm nút xử lý ngầm, không mở app.

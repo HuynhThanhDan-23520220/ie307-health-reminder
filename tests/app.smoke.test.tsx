@@ -401,7 +401,7 @@ test('ghi nhanh đi bộ mở lại đúng dữ liệu sau khi chuyển sang dan
     await fireEvent.press(await screen.findByRole('button', { name: 'Đi bộ 15 phút' }));
     expect(await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Đi bộ');
     expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('15');
-    await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
     expect(alert).toHaveBeenLastCalledWith(
       'Bạn đang ghi vận động',
       expect.any(String),
@@ -796,7 +796,7 @@ test.each(['thêm', 'sửa'])('mở liên kết khi đang %s vận động phả
   await renderDashboard();
   await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
   if (mode === 'sửa') {
-    await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
     await fireEvent.press(await screen.findByRole('button', { name: 'Sửa' }));
     expect(await screen.findByText('Sửa vận động')).toBeOnTheScreen();
   }
@@ -826,4 +826,23 @@ test('mở app từ thông báo cũ chỉ chuyển liên kết một lần và x
   await renderDashboard();
   expect(ExpoLinking.openURL).toHaveBeenCalledTimes(1);
   expect(insert).not.toHaveBeenCalled();
+});
+
+
+test('nhật ký chỉ hiện ba tab con sau khi mở Nhật ký hôm nay', async () => {
+  mockDashboard([]);
+  await renderDashboard();
+  await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
+  expect(screen.queryByRole('tab', { name: 'Nước uống' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Tập trung' })).toBeNull();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
+  expect(await screen.findByRole('tab', { name: 'Vận động', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Nước uống' }));
+  expect(await screen.findByRole('tab', { name: 'Nước uống', selected: true })).toBeOnTheScreen();
+  expect(screen.getByRole('tab', { name: 'Nhật ký hôm nay', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Tập trung' }));
+  expect(await screen.findByRole('tab', { name: 'Tập trung', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Ghi vận động' }));
+  expect(await screen.findByRole('tab', { name: 'Ghi vận động', selected: true })).toBeOnTheScreen();
+  expect(screen.queryByRole('tab', { name: 'Tập trung' })).toBeNull();
 });

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useRef, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { AppButton, AppCard, AppText } from '../../components';
@@ -7,12 +8,12 @@ import { useFocusDay } from './useFocusDay';
 import { durationLabel } from './focusSessionSchema';
 import { focusSessionRepo, type FocusSessionRow } from './focusSessionRepo';
 
-export function FocusSessionListScreen() {
+export function FocusSessionListScreen({ header }: { header?: ReactNode } = {}) {
   const { user } = useAuth();
-  return user ? <FocusJournal key={user.id} userId={user.id}/> : <AppText>Đăng nhập để xem lịch sử tập trung.</AppText>;
+  return user ? <FocusJournal key={user.id} userId={user.id} header={header}/> : <View>{header}<AppText>Đăng nhập để xem lịch sử tập trung.</AppText></View>;
 }
 
-function FocusJournal({ userId }: { userId: string }) {
+function FocusJournal({ userId, header }: { userId: string; header?: ReactNode }) {
   const [offset, setOffset] = useState(0);
   const { data, loading, error, reload } = useFocusDay(userId, offset);
   const [deleting, setDeleting] = useState(false);
@@ -32,6 +33,7 @@ function FocusJournal({ userId }: { userId: string }) {
   }
   const format = (time: string, zone?: string) => new Date(time).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });
   return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: SPACING.md, paddingBottom: SPACING.xxxl }}>
+    {header}
     <AppText variant="subtitle" weight="bold">Lịch sử phiên tập trung</AppText>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm }}>
       <AppButton title="Ngày trước" variant="outline" disabled={deleting} onPress={() => setOffset(n => n - 1)}/>

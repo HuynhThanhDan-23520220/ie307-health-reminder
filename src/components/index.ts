@@ -6,3 +6,4 @@ export * from './common/MedicalDisclaimerBanner';
 export * from './layout/ScreenContainer';
 
 export * from './common/AppInput';
+export * from './layout/ScreenHeading';

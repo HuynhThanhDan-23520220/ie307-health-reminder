@@ -4,12 +4,12 @@ import {
   REMINDER_CATEGORY_ID,
   WATER_REMINDER_CATEGORY_ID,
   WATER_DEEP_LINK,
-  REMINDER_CHANNEL_ID,
   SNOOZE_MINUTES,
   TEST_REMINDER_SECONDS,
   reminderNotificationId,
   snoozeNotificationId,
 } from '../constants';
+import { reminderChannelOptions } from './notification-channel';
 import type { ReminderSchedule } from './reminder-api';
 import { assertWeeklyCapacity, dailyReminderMinutes, isQuiet, minuteOfDay, type ReminderOptions, MAX_WEEKLY_REMINDERS } from '../reminder-schema';
 import { readCachedProfilePreferences } from '../../profile/profile.service';
@@ -92,7 +92,7 @@ export async function applySchedule(schedule: ReminderSchedule) {
           weekday: toExpoWeekday(isoDay),
           hour,
           minute,
-          channelId: REMINDER_CHANNEL_ID,
+          ...reminderChannelOptions(),
         },
       });
     }
@@ -132,7 +132,7 @@ export async function scheduleSnooze(scheduleId: string, userId: string, options
     trigger: {
       type: SchedulableTriggerInputTypes.DATE,
       date: target.getTime(),
-      channelId: REMINDER_CHANNEL_ID,
+      ...reminderChannelOptions(),
     },
   });
 }
@@ -147,7 +147,7 @@ export async function scheduleTestReminder(userId: string) {
     trigger: {
       type: SchedulableTriggerInputTypes.TIME_INTERVAL,
       seconds: TEST_REMINDER_SECONDS,
-      channelId: REMINDER_CHANNEL_ID,
+      ...reminderChannelOptions(),
     },
   });
 }

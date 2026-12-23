@@ -1,13 +1,12 @@
 import React, { useCallback, useMemo, useRef } from 'react';
-import { Alert, Image, Linking, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert, Linking, StyleSheet, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import House from 'lucide-react-native/icons/house';
 import BookOpen from 'lucide-react-native/icons/book-open';
 import Bell from 'lucide-react-native/icons/bell';
 import UserRound from 'lucide-react-native/icons/user-round';
 import { getStateFromPath, NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { AppText } from '../components';
 import { HomeScreen } from '../features/dashboard/screens/HomeScreen';
 import { AuthTestScreen } from '../features/auth/screens/AuthTestScreen';
 import { RemindersScreen } from '../features/reminders/screens/RemindersScreen';
@@ -26,25 +25,6 @@ const tabIcons = {
   RemindersTab: Bell,
   ProfileAuthTab: UserRound,
 };
-
-function TabHeader({ title, home }: { title: string; home: boolean }) {
-  const { responsive } = useAppTheme();
-  return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={styles.header}>
-      <View style={[styles.heading, {
-        maxWidth: responsive.contentMaxWidth,
-        paddingHorizontal: responsive.horizontalPadding,
-      }]}>
-        {home && (
-          <Image source={require('../../assets/brand/icon.png')} accessible={false} style={styles.logo} />
-        )}
-        <AppText accessibilityRole="header" variant="title" weight="bold" color={COLORS.primary}>
-          {title}
-        </AppText>
-      </View>
-    </SafeAreaView>
-  );
-}
 
 export const AppNavigator: React.FC = () => {
   const { responsive, fontsLoaded, getFontSize, reduceMotion } = useAppTheme();
@@ -152,9 +132,7 @@ export const AppNavigator: React.FC = () => {
             },
           })}
           screenOptions={({ route }) => ({
-            header: ({ options }) => (
-              <TabHeader title={String(options.headerTitle ?? options.title)} home={route.name === 'HomeTab'} />
-            ),
+            headerShown: false,
             animation: reduceMotion ? 'none' : 'fade',
             sceneStyle: styles.scene,
             tabBarHideOnKeyboard: true,
@@ -224,17 +202,6 @@ export const AppNavigator: React.FC = () => {
 
 const styles = StyleSheet.create({
   scene: { backgroundColor: COLORS.background },
-  header: { backgroundColor: COLORS.background, alignItems: 'center' },
-  heading: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    minHeight: 52,
-    paddingTop: SPACING.sm,
-    paddingBottom: SPACING.xs,
-  },
-  logo: { width: 36, height: 36, borderRadius: RADIUS.sm },
   bar: {
     backgroundColor: COLORS.surface,
     paddingTop: SPACING.sm,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Keyboard, View } from "react-native";
-import { AppText, AppButton, ScreenContainer } from "../../../components";
+import { Alert, Keyboard, Pressable, View } from "react-native";
+import { AppText, ScreenContainer, ScreenHeading } from "../../../components";
 import { COLORS, RADIUS, SPACING } from "../../../theme";
 import { MainTabScreenProps } from "../../../app/navigation.types";
 import AddActivityScreen from "./AddActivityScreen";
@@ -87,62 +87,52 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     return unsubscribe;
   }, [navigation, setTab]);
 
-  // Chừa đủ chỗ để nhãn dài có thể xuống dòng khi người dùng tăng cỡ chữ.
-  const tabStyle = (active: boolean) => ({
-    flex: 1,
-    paddingHorizontal: SPACING.xs,
-    borderRadius: RADIUS.md,
-    borderColor: "transparent",
-    backgroundColor: active ? COLORS.primary : "transparent",
-  });
+  const selector = (label: string, active: boolean, onPress: () => void, compact = false) => (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={{
+        flex: 1, minHeight: 48, justifyContent: "center", alignItems: "center",
+        paddingHorizontal: SPACING.xs, paddingVertical: SPACING.sm,
+        borderRadius: RADIUS.md, backgroundColor: active ? COLORS.primary : "transparent",
+      }}
+    >
+      <AppText variant={compact ? "bodySmall" : "body"} weight="600" align="center"
+        color={active ? COLORS.textOnPrimary : COLORS.textPrimary}>{label}</AppText>
+    </Pressable>
+  );
+  const header = (
+    <View style={{ gap: SPACING.sm, marginBottom: SPACING.md }}>
+      <ScreenHeading title="Nhật ký vận động" />
+      <View style={{ flexDirection: "row", padding: SPACING.xs, backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.xl }}>
+        {selector("Ghi vận động", tab === "add", showActivityEntry)}
+        {selector("Nhật ký hôm nay", tab !== "add", () => showActivityList())}
+      </View>
+      {tab !== "add" && (
+        <View style={{ flexDirection: "row", gap: SPACING.xs, padding: SPACING.xs, backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.lg }}>
+          {selector("Vận động", tab === "list", () => showActivityList("list"), true)}
+          {selector("Nước uống", tab === "water", () => showActivityList("water"), true)}
+          {selector("Tập trung", tab === "focus", () => showActivityList("focus"), true)}
+        </View>
+      )}
+    </View>
+  );
 
   return (
     <ScreenContainer scrollable={false} contentContainerStyle={{ flex: 1, minHeight: 0 }}>
       {editing ? (
-        <View style={{ flex: 1 }}>
-          <AppText
-            variant="heading"
-            weight="bold"
-            accessibilityRole="header"
-            style={{ marginBottom: SPACING.md }}
-          >
-            Sửa vận động
-          </AppText>
-          <EditActivityScreen
-            activity={editing}
-            onDone={() => {
-              setEditing(null);
-              setTab("list");
-            }}
-            onCancel={() => {
-              setEditing(null);
-            }}
-          />
-        </View>
+        <EditActivityScreen
+          header={<View style={{ marginBottom: SPACING.md }}><ScreenHeading title="Nhật ký vận động" /><AppText variant="heading" weight="bold" accessibilityRole="header">Sửa vận động</AppText></View>}
+          activity={editing}
+          onDone={() => { setEditing(null); setTab("list"); }}
+          onCancel={() => setEditing(null)}
+        />
       ) : (
         <View style={{ flex: 1 }}>
-          <View style={{
-            flexDirection: "row", padding: SPACING.xs, marginBottom: SPACING.md,
-            backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.xl,
-          }}>
-            <AppButton
-              title="Ghi vận động"
-              variant={tab === "add" ? "primary" : "outline"}
-              onPress={showActivityEntry}
-              style={tabStyle(tab === "add")}
-            />
-            <AppButton
-              title="Nhật ký hôm nay"
-              variant={tab === "list" ? "primary" : "outline"}
-              onPress={() => showActivityList()}
-              style={tabStyle(tab === "list")}
-            />
-          </View>
-          <AppButton title="Nhật ký nước uống" variant={tab === "water" ? "primary" : "outline"} onPress={() => showActivityList("water")} style={{ marginBottom: SPACING.sm }}/>
-          <AppButton title="Lịch sử tập trung" variant={tab === "focus" ? "primary" : "outline"} onPress={() => showActivityList("focus")} style={{ marginBottom: SPACING.sm }}/>
-
           {tab === "add" ? (
             <AddActivityScreen
+              header={header}
               prefillMinutes={prefillMinutes}
               prefillKey={route.params?.quickEntryId}
               formKey={addFormVersion}
@@ -156,8 +146,8 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
                 setTab("list");
               }}
             />
-          ) : tab === "water" ? <WaterLogScreen/> : tab === "focus" ? <FocusSessionListScreen/> : (
-            <ActivityListScreen onEdit={openActivityForEdit} />
+          ) : tab === "water" ? <WaterLogScreen header={header}/> : tab === "focus" ? <FocusSessionListScreen header={header}/> : (
+            <ActivityListScreen header={header} onEdit={openActivityForEdit} />
           )}
         </View>
       )}

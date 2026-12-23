@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from "react";
 import { View, FlatList, ActivityIndicator, Alert, Image } from "react-native";
 import { AppCard, AppText, AppButton } from "../../../components";
@@ -10,7 +11,7 @@ import { activityRepo, Activity } from "../activityRepo";
 import { ACTIVITY_TYPE_LABELS, ACTIVITY_SOURCE_LABELS } from "../activitySchema";
 import { formatTime, formatMinutes } from "../../../utils/format";
 
-export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) => void }) {
+export default function ActivityListScreen({ header, onEdit }: { header?: ReactNode; onEdit?: (a: Activity) => void }) {
   const { responsive } = useAppTheme();
   const [items, setItems] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
@@ -56,6 +57,7 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
   if (loading) {
     return (
       <View style={{ flex: 1 }}>
+        {header}
         <ActivityIndicator style={{ marginTop: 40 }} color={COLORS.primary} />
       </View>
     );
@@ -74,6 +76,7 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
       refreshing={refreshing}
       ListHeaderComponent={
         <View>
+          {header}
           {/* Khi chưa tải được dữ liệu, tránh để người dùng hiểu nhầm là đã ghi 0 phút. */}
           {(!error || items.length > 0) && (
             <AppCard tone="mint" style={{

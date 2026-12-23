@@ -31,17 +31,19 @@ async function openFromResponse(response: Notifications.NotificationResponse) {
 export function useNotificationEvents() {
   useEffect(() => {
     if (Platform.OS === 'web') return undefined; // expo-notifications không hỗ trợ lịch nhắc trên web
-    void ensureNotificationSetup();
+    void ensureNotificationSetup().catch(error => {
+      console.warn("Không khởi tạo được thông báo trên thiết bị:", error instanceof Error ? error.message : String(error));
+    });
 
     // App bị tắt hẳn → người dùng chạm thông báo → app mở lên.
     const initial = Notifications.getLastNotificationResponse();
     if (initial) {
-      void openFromResponse(initial);
+      void openFromResponse(initial).catch(error => console.warn("Không mở được thông báo:", error));
       Notifications.clearLastNotificationResponse();
     }
 
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      void openFromResponse(response);
+      void openFromResponse(response).catch(error => console.warn("Không mở được thông báo:", error));
     });
     return () => subscription.remove();
   }, []);

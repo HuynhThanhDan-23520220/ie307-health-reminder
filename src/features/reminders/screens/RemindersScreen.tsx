@@ -32,14 +32,27 @@ import {
 
 /** Tải lịch từ server rồi đặt lại thông báo trên máy. Không gọi setState ở đây. */
 async function loadReminders() {
-  const readiness = await ensureNotificationSetup();
   const list = await listReminders();
+  let readiness: Awaited<ReturnType<typeof ensureNotificationSetup>> | null = null;
   let syncError: string | null = null;
-  try { await syncAllSchedules(list); } catch (e) { syncError = errorText(e, 'Không đồng bộ được lịch nhắc.'); }
+  try {
+    readiness = await ensureNotificationSetup();
+    await syncAllSchedules(list);
+  } catch (e) { syncError = notificationErrorText(e); }
   return { readiness, list, syncError };
 }
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+const notificationErrorText = (e: unknown) => {
+  const detail = errorText(e, 'Không đồng bộ được lịch nhắc.');
+  return detail.includes('setNotificationChannelAsync')
+    ? 'Không khởi tạo được kênh thông báo Android. Hãy thử bằng bản development build/APK.'
+    : detail;
+};
+async function prepareNotifications() {
+  try { await ensureNotificationSetup(); }
+  catch (e) { throw new Error(notificationErrorText(e)); }
+}
 const byTime = (a: ReminderSchedule, b: ReminderSchedule) => a.local_time.localeCompare(b.local_time);
 
 /** Thao tác đang chạy trên MỘT lịch. Chỉ lịch đó bị khóa; các lịch khác và form tạo mới vẫn dùng được. */
@@ -97,8 +110,8 @@ export const RemindersScreen: React.FC = () => {
     loadReminders()
       .then(({ readiness, list, syncError }) => {
         if (!active) return;
-        setNeedExactAlarm(!readiness.exactAlarm);
-        if (!readiness.granted) setMessage('Bạn chưa cho phép thông báo. Hãy bật trong Cài đặt.');
+        setNeedExactAlarm(readiness ? !readiness.exactAlarm : false);
+        if (readiness && !readiness.granted) setMessage('Bạn chưa cho phép thông báo. Hãy bật trong Cài đặt.');
         setItems(list);
         if (syncError) setMessage(syncError);
       })
@@ -144,7 +157,7 @@ export const RemindersScreen: React.FC = () => {
       // Ghi server TRƯỚC, chỉ đặt thông báo khi server xác nhận.
       const created = await createReminder(payload);
       setItems((prev) => [...prev, created].sort(byTime));
-      try { await applySchedule(created); setMessage(`Đã tạo lịch ${time}.`); }
+      try { await prepareNotifications(); await applySchedule(created); setMessage(`Đã tạo lịch ${time}.`); }
       catch (e) { setMessage(`Đã lưu lịch, nhưng chưa đồng bộ trên máy: ${errorText(e, 'Lỗi lập lịch.')}`); }
     } catch (e) {
       setMessage(errorText(e, 'Không tạo được lịch nhắc.'));
@@ -160,6 +173,7 @@ export const RemindersScreen: React.FC = () => {
     setTesting(true);
     setMessage(null);
     try {
+      await prepareNotifications();
       await scheduleTestReminder(user.id);
       setTestNotice(true);
       testNoticeTimer.current = setTimeout(() => {
@@ -196,6 +210,7 @@ export const RemindersScreen: React.FC = () => {
       return;
     }
     try {
+      if (updated.enabled) await prepareNotifications();
       await applySchedule(updated); // enabled=false → chỉ hủy
     } catch {
       setItemMessage(item.id, 'Đã lưu, nhưng chưa cập nhật được thông báo trên máy.');
@@ -237,7 +252,7 @@ export const RemindersScreen: React.FC = () => {
       replaceItem(updated);
       setEditingId(null);
       // Hủy lịch cũ rồi đặt theo giờ/ngày mới (tình huống kiểm thử số 3).
-      try { await applySchedule(updated); setItemMessage(item.id, `Đã cập nhật lịch ${time}.`); }
+      try { if (updated.enabled) await prepareNotifications(); await applySchedule(updated); setItemMessage(item.id, `Đã cập nhật lịch ${time}.`); }
       catch (e) { setItemMessage(item.id, `Đã lưu, nhưng chưa đồng bộ: ${errorText(e, 'Lỗi lập lịch.')}`); }
     } catch (e) {
       setItemMessage(item.id, errorText(e, 'Không lưu được thay đổi.'));
@@ -255,7 +270,7 @@ export const RemindersScreen: React.FC = () => {
 
   if (!user) {
     return (
-      <ScreenContainer>
+      <ScreenContainer title="Lịch nhắc">
         <AppCard tone="mint">
           <AppText>Đăng nhập để đặt lịch nhắc.</AppText>
         </AppCard>
@@ -266,7 +281,7 @@ export const RemindersScreen: React.FC = () => {
   const actionStyle = responsive.useTwoColumnRow ? styles.actionButton : undefined;
 
   return (
-    <ScreenContainer scrollRef={scrollRef}>
+    <ScreenContainer title="Lịch nhắc" scrollRef={scrollRef}>
       {needExactAlarm && (
         <AppCard tone="peach">
           <AppText variant="bodySmall" color={COLORS.warning} style={styles.noticeSpacing}>
@@ -311,7 +326,7 @@ export const RemindersScreen: React.FC = () => {
           {message}
         </AppText>
       )}
-      <AppButton title="Đồng bộ lại lịch nhắc" variant="outline" loading={syncing} disabled={creating || editingId !== null || Object.keys(pending).length > 0} onPress={() => {
+      <AppButton title="Đồng bộ lại lịch nhắc" variant="outline" style={styles.syncButton} loading={syncing} disabled={creating || editingId !== null || Object.keys(pending).length > 0} onPress={() => {
         setSyncing(true);
         void loadReminders().then(({ list, syncError }) => { setItems(list); setMessage(syncError ?? 'Đã đồng bộ lịch nhắc.'); }).catch(e => setMessage(errorText(e, 'Không đồng bộ được lịch nhắc.'))).finally(() => setSyncing(false));
       }} />
@@ -452,6 +467,7 @@ const styles = StyleSheet.create({
   noticeSpacing: {
     marginBottom: SPACING.sm,
   },
+  syncButton: { marginTop: SPACING.sm },
   messageText: {
     padding: SPACING.md, borderRadius: RADIUS.md, backgroundColor: COLORS.surfaceMuted,
     marginTop: SPACING.md,

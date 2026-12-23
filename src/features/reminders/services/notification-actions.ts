@@ -10,9 +10,9 @@ import {
   LOG_DEEP_LINK,
   WATER_DEEP_LINK,
   QUICK_DONE_MINUTES,
-  REMINDER_CHANNEL_ID,
   resultNotificationId,
 } from '../constants';
+import { getReminderChannelId } from './notification-channel';
 import { scheduleSnooze } from './reminder-scheduler';
 import { waterRepo } from '../../water-log/waterRepo';
 
@@ -86,6 +86,7 @@ async function deterministicRequestId(userId: string, notificationId: string, de
 
 /** Hiện ngay 1 thông báo thường (không nút) để báo kết quả khi đang chạy ngầm. */
 async function showResult(notificationId: string, title: string, body: string, openLog = false, water = false) {
+  const channelId = getReminderChannelId();
   await Notifications.scheduleNotificationAsync({
     identifier: resultNotificationId(notificationId),
     content: {
@@ -94,7 +95,7 @@ async function showResult(notificationId: string, title: string, body: string, o
       data: openLog ? { kind: 'open-log', url: water ? WATER_DEEP_LINK : LOG_DEEP_LINK } : water ? { kind: 'info', waterSaved: true } : { kind: 'info' },
     },
     // Không có thời điểm → hiện ngay; channelId để Android dùng đúng kênh nhắc.
-    trigger: { channelId: REMINDER_CHANNEL_ID },
+    trigger: channelId ? { channelId } : null,
   });
 }
 
