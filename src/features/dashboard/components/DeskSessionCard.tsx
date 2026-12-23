@@ -11,6 +11,7 @@ import { activityRepo } from '../../activity-log/activityRepo';
 import { readCachedProfilePreferences } from '../../profile/profile.service';
 import { beginRest, finishPayload, finishWork, freezeRest, newSession, readSession, resumeWork, type Session } from '../../focus-session/focusTimer';
 import { focusSessionRepo } from '../../focus-session/focusSessionRepo';
+import { syncFocusNotification } from '../../focus-session/focus-notifications';
 
 const formatTime = (seconds: number) =>
   [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
@@ -26,6 +27,7 @@ export function DeskSessionCard({ userId, onSaved, onFocusSaved }: { userId: str
   const [session, setSession] = useState<Session | null>(null);
   const [stoppedAt, setStoppedAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
+  const [restored, setRestored] = useState(false);
   const [message, setMessage] = useState('');
   const pending = useRef(false);
   const mounted = useRef(false);
@@ -48,7 +50,10 @@ export function DeskSessionCard({ userId, onSaved, onFocusSaved }: { userId: str
       } catch {
         if (active) setMessage('Không thể khôi phục phiên trước.');
       } finally {
-        if (active) setBusy(false);
+        if (active) {
+          setBusy(false);
+          setRestored(true);
+        }
       }
     }
     void restore();
@@ -57,6 +62,12 @@ export function DeskSessionCard({ userId, onSaved, onFocusSaved }: { userId: str
       mounted.current = false;
     };
   }, [storageKey]);
+
+  // [TV4] Hẹn/hủy thông báo hết giờ theo trạng thái phiên, để vẫn báo khi app ở nền hoặc đã tắt.
+  // Chờ khôi phục xong, nếu không sẽ hủy nhầm thông báo của phiên đang chạy.
+  useEffect(() => {
+    if (restored) void syncFocusNotification(userId, session);
+  }, [restored, session, userId]);
 
   useEffect(() => {
     if (!session || session.kind === 'save' || session.kind === 'finish') return;
@@ -127,7 +138,9 @@ export function DeskSessionCard({ userId, onSaved, onFocusSaved }: { userId: str
   if (session?.kind === 'work') {
     title = 'PHIÊN LÀM VIỆC';
     seconds = Math.max(0, Math.floor((session.workMs + Math.max(0, now - session.start)) / 1000));
-    hint = `Tổng thời gian tập trung · Mục tiêu mỗi lượt ${session.focusMinutes} phút.`;
+    hint = now - session.start >= session.focusMinutes * MINUTE
+      ? `Đã đủ ${session.focusMinutes} phút lượt này. Đứng dậy nghỉ nhé!`
+      : `Tổng thời gian tập trung · Mục tiêu mỗi lượt ${session.focusMinutes} phút.`;
     actions = (
       <>
         <AppButton

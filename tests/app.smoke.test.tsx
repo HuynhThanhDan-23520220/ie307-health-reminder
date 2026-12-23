@@ -327,7 +327,9 @@ test('hoàn thành lượt nghỉ sau khi trở lại ứng dụng lưu đúng m
     activity_type: 'standing',
     source: 'focus_session',
   }));
-  expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+  // Chỉ hẹn báo hết giờ của từng chặng: tập trung → nghỉ → tập trung tiếp.
+  expect(jest.mocked(Notifications.scheduleNotificationAsync).mock.calls.map(([request]) => request.identifier))
+    .toEqual(['focus:work:tv1', 'focus:rest:tv1', 'focus:work:tv1']);
 });
 
 test('mở lại ứng dụng và thử lại sau mất mạng vẫn dùng cùng mã lượt nghỉ', async () => {

@@ -277,6 +277,12 @@ test('chạm thân thông báo trả về deep link mở Nhật ký', async () =
   expect(url).toBe(LOG_DEEP_LINK);
 });
 
+test('chạm thông báo phiên tập trung mở Trang chủ', async () => {
+  const response = makeResponse(Notifications.DEFAULT_ACTION_IDENTIFIER, 1, 'focus:work:u');
+  response.notification.request.content.data = { kind: 'focus' };
+  expect(await handleNotificationResponse(response)).toBe('littlesteps://home');
+});
+
 test('đăng xuất hủy toàn bộ lời nhắc của tài khoản cũ', async () => {
   await render(<AuthProvider>{null}</AuthProvider>);
   const authCallback = jest.mocked(supabase.auth.onAuthStateChange).mock.calls[0][0];

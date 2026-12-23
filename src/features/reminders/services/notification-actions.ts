@@ -7,6 +7,7 @@ import {
   ACTION_SNOOZE,
   ACTION_WATER_250,
   ACTION_WATER_500,
+  HOME_DEEP_LINK,
   LOG_DEEP_LINK,
   WATER_DEEP_LINK,
 } from '../constants';
@@ -123,6 +124,7 @@ export async function handleNotificationResponse(
 
   if (actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
     if (data.kind === 'reminder') await stopRepeats(scheduleId, occurrence, notificationId);
+    if (data.kind === 'focus') return HOME_DEEP_LINK;
     if (data.kind === 'reminder' || data.kind === 'open-log') {
       return data.reminderType === 'water' ? WATER_DEEP_LINK : typeof data.url === 'string' ? data.url : LOG_DEEP_LINK;
     }
