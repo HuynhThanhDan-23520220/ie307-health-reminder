@@ -39,6 +39,12 @@ jest.mock('expo-crypto', () => {
 
 // [TV4] AppNavigator giờ nạp màn hình Lịch nhắc → kéo theo Supabase/AsyncStorage (native).
 // Test điều hướng không cần backend nên giả lập client Supabase giống các test Auth.
+// Đồng bộ ngầm có test riêng (reminder-sync, notification-events); tắt ở đây để log gọn.
+jest.mock('../src/features/reminders/services/reminder-sync', () => ({
+  ...jest.requireActual('../src/features/reminders/services/reminder-sync'),
+  createAutoSync: () => async () => undefined,
+}));
+
 jest.mock('../src/services/supabase', () => ({
   supabase: {
     auth: {

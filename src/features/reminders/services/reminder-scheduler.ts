@@ -9,29 +9,15 @@ import {
   reminderNotificationId,
   snoozeNotificationId,
 } from '../constants';
-import { reminderChannelOptions } from './notification-channel';
+import { getReminderSound, reminderChannelOptions } from './notification-channel';
+import { nextOccurrence, refreshRepeatsNow, stopRepeatsNow } from './reminder-repeats';
 import type { ReminderSchedule } from './reminder-api';
 import { assertWeeklyCapacity, dailyReminderMinutes, isQuiet, minuteOfDay, type ReminderOptions, MAX_WEEKLY_REMINDERS } from '../reminder-schema';
 import { readCachedProfilePreferences } from '../../profile/profile.service';
 
+export { nextOccurrence };
+
 const { SchedulableTriggerInputTypes } = Notifications;
-
-/**
- * Tính mốc thời gian (ms) gần nhất trong tương lai rơi vào `isoDay` lúc `localTime`.
- * isoDay: 1 = Thứ Hai ... 7 = Chủ nhật (giống cột days_of_week).
- * Dùng để hiển thị "lần nhắc kế tiếp"; việc lặp hằng tuần do trigger WEEKLY của hệ điều hành lo.
- */
-export function nextOccurrence(localTime: string, isoDay: number, now = new Date()): number {
-  const [h, m, s = '0'] = localTime.split(':');
-  const target = new Date(now);
-  target.setHours(Number(h), Number(m), Math.floor(Number(s)), 0);
-
-  const todayIso = now.getDay() === 0 ? 7 : now.getDay(); // JS: 0 = Chủ nhật
-  let addDays = (isoDay - todayIso + 7) % 7;
-  if (addDays === 0 && target.getTime() <= now.getTime()) addDays = 7; // giờ hôm nay đã qua
-  target.setDate(target.getDate() + addDays);
-  return target.getTime();
-}
 
 /**
  * Đổi isoDay (1 = Thứ Hai ... 7 = Chủ nhật) sang `weekday` của expo-notifications (1 = Chủ nhật ... 7 = Thứ Bảy).
@@ -44,6 +30,8 @@ export function toExpoWeekday(isoDay: number) {
 /** Nội dung thông báo có 2 nút (qua categoryIdentifier). Dùng chung cho lịch tuần, lịch hoãn và nhắc thử. */
 export function buildReminderContent(
   schedule: Pick<ReminderSchedule, 'id' | 'user_id'> & Partial<ReminderOptions>,
+  /** `minute`: phút trong ngày của lịch tuần; `occurrence`: thời điểm (ms) của thông báo 1 lần. */
+  when: { minute: number } | { occurrence: number },
 ): Notifications.NotificationContentInput {
   const water = schedule.reminder_type === 'water';
   return {
@@ -51,9 +39,9 @@ export function buildReminderContent(
     body: water ? 'Đừng quên uống nước nhé.' : 'Đứng dậy vươn vai hoặc đi bộ vài phút nhé.',
     data: { kind: 'reminder', scheduleId: schedule.id, userId: schedule.user_id,
       reminderType: water ? 'water' : 'activity', quietStart: schedule.quiet_start_time ?? null, quietEnd: schedule.quiet_end_time ?? null,
-      ...(water ? { url: WATER_DEEP_LINK } : {}) },
+      ...when, ...(water ? { url: WATER_DEEP_LINK } : {}) },
     categoryIdentifier: water ? WATER_REMINDER_CATEGORY_ID : REMINDER_CATEGORY_ID,
-    sound: 'default',
+    sound: getReminderSound(),
   };
 }
 
@@ -75,18 +63,42 @@ let logoutEpoch = 0;
 export const getSyncMarker = () => ({ revision: localRevision, epoch: logoutEpoch });
 export type SyncMarker = ReturnType<typeof getSyncMarker>;
 
+/** Nhắc lại là phần bổ sung: lỗi ở đây không được làm hỏng việc đặt lịch chính. */
+async function refreshRepeats() {
+  try {
+    await refreshRepeatsNow();
+  } catch (error) {
+    console.warn('Chưa đặt được lần nhắc lại:', error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** Người dùng đã bấm vào thông báo → dừng nhắc lại mốc đó, rồi đặt sẵn cho các mốc kế tiếp. */
+export function stopRepeats(scheduleId: string, occurrence: number | null, tappedId: string) {
+  return enqueue(async () => {
+    try {
+      await stopRepeatsNow(scheduleId, occurrence, tappedId);
+    } catch (error) {
+      console.warn('Chưa dừng được nhắc lại:', error instanceof Error ? error.message : String(error));
+    }
+    await refreshRepeats();
+  });
+}
+
 /** Hủy mọi thông báo (đã đặt + đang hiển thị) thuộc 1 schedule. */
 export function cancelSchedule(scheduleId: string) {
   localRevision += 1;
-  return enqueue(() => cancelScheduleNow(scheduleId));
+  return enqueue(async () => {
+    await cancelScheduleNow(scheduleId);
+    await refreshRepeats();
+  });
 }
 
 async function cancelScheduleNow(scheduleId: string) {
   const ids = [1, 2, 3, 4, 5, 6, 7].map((d) => reminderNotificationId(scheduleId, d));
   ids.push(snoozeNotificationId(scheduleId));
   const [scheduled, presented] = await Promise.all([Notifications.getAllScheduledNotificationsAsync(), Notifications.getPresentedNotificationsAsync()]);
-  const prefix = `rem:${scheduleId}:`;
-  const allIds = new Set([...ids, ...scheduled.map(n => n.identifier).filter(id => id.startsWith(prefix)), ...presented.map(n => n.request.identifier).filter(id => id.startsWith(prefix))]);
+  const owned = (id: string) => id.startsWith(`rem:${scheduleId}:`) || id.startsWith(`nag:${scheduleId}:`);
+  const allIds = new Set([...ids, ...scheduled.map(n => n.identifier).filter(owned), ...presented.map(n => n.request.identifier).filter(owned)]);
   await Promise.all([...allIds].map((id) => Notifications.cancelScheduledNotificationAsync(id)));
   await Promise.all([...allIds].map((id) => Notifications.dismissNotificationAsync(id)));
 }
@@ -97,17 +109,23 @@ async function cancelScheduleNow(scheduleId: string) {
  */
 export function applySchedule(schedule: ReminderSchedule) {
   localRevision += 1;
-  return enqueue(() => applyScheduleNow(schedule));
+  return enqueue(async () => {
+    await applyScheduleNow(schedule);
+    await refreshRepeats();
+  });
 }
+
+/** Lịch nước theo khoảng quá dày để đặt cả tuần → đặt dần từng đợt (applyWaterIntervalWindow). */
+const isRollingWater = (s: ReminderSchedule) => s.reminder_type === 'water' && s.schedule_type === 'interval';
 
 /** Danh sách thông báo WEEKLY cần có trên máy cho 1 lịch đang bật. */
 type WeeklyRequest = Notifications.NotificationRequestInput & { identifier: string };
 function weeklyRequests(schedule: ReminderSchedule): WeeklyRequest[] {
-  if (!schedule.enabled || (schedule.reminder_type === 'water' && schedule.schedule_type === 'interval')) return [];
+  if (!schedule.enabled || isRollingWater(schedule)) return [];
   return schedule.days_of_week.flatMap((isoDay) => dailyReminderMinutes(schedule.local_time, schedule).map((m): WeeklyRequest => ({
     // Đặt lại với cùng identifier sẽ THAY THẾ lịch cũ, không tạo bản trùng.
     identifier: reminderNotificationId(schedule.id, isoDay) + (schedule.schedule_type === 'interval' ? `:${m}` : ''),
-    content: buildReminderContent(schedule),
+    content: buildReminderContent(schedule, { minute: m }),
     trigger: {
       type: SchedulableTriggerInputTypes.WEEKLY,
       weekday: toExpoWeekday(isoDay),
@@ -122,7 +140,7 @@ async function applyScheduleNow(schedule: ReminderSchedule) {
   assertWeeklyCapacity([schedule]);
   await cancelScheduleNow(schedule.id);
   if (!schedule.enabled) return;
-  if (schedule.reminder_type === 'water' && schedule.schedule_type === 'interval') {
+  if (isRollingWater(schedule)) {
     await applyWaterIntervalWindow(schedule);
     return;
   }
@@ -137,15 +155,18 @@ async function applyScheduleNow(schedule: ReminderSchedule) {
   }
 }
 
-/** Giữ các lần nhắc nước tiếp theo trong giới hạn hàng đợi local notification của thiết bị. */
-async function applyWaterIntervalWindow(schedule: ReminderSchedule) {
+/**
+ * Giữ các lần nhắc nước tiếp theo trong giới hạn hàng đợi local notification của thiết bị.
+ * `sharedBy`: số lịch nước còn phải đặt, để lịch đầu không chiếm hết chỗ của lịch sau.
+ */
+async function applyWaterIntervalWindow(schedule: ReminderSchedule, sharedBy = 1) {
   const pending = await Notifications.getAllScheduledNotificationsAsync();
   const queued = pending.filter(notification => notification.identifier.startsWith('rem:')).length;
-  const capacity = Math.max(0, MAX_WEEKLY_REMINDERS - queued);
+  const capacity = Math.ceil(Math.max(0, MAX_WEEKLY_REMINDERS - queued) / sharedBy);
   if (capacity === 0) throw new Error('Hết chỗ cho lịch thông báo đang chờ. Hãy giảm lịch nhắc khác rồi thử lại.');
 
   const minutes = dailyReminderMinutes(schedule.local_time, schedule);
-  const now = new Date();
+  const now = new Date(Date.now());
   const upcoming: Date[] = [];
   for (let dayOffset = 0; dayOffset < 14 && upcoming.length < capacity; dayOffset++) {
     const date = new Date(now);
@@ -162,7 +183,7 @@ async function applyWaterIntervalWindow(schedule: ReminderSchedule) {
   if (!upcoming.length) throw new Error('Không tìm thấy thời điểm nhắc tiếp theo trong lịch đã chọn.');
   await Promise.all(upcoming.map(occurrence => Notifications.scheduleNotificationAsync({
     identifier: `rem:${schedule.id}:at:${occurrence.getTime()}`,
-    content: buildReminderContent(schedule),
+    content: buildReminderContent(schedule, { occurrence: occurrence.getTime() }),
     trigger: { type: SchedulableTriggerInputTypes.DATE, date: occurrence, ...reminderChannelOptions() },
   })));
 }
@@ -198,12 +219,12 @@ export function syncAllSchedules(schedules: ReminderSchedule[], marker: SyncMark
       if (marker.epoch !== logoutEpoch) return 'logged-out';
       await Notifications.scheduleNotificationAsync(request);
     }
-    for (const schedule of schedules) {
+    const rolling = schedules.filter((s) => s.enabled && isRollingWater(s));
+    for (const [index, schedule] of rolling.entries()) {
       if (marker.epoch !== logoutEpoch) return 'logged-out';
-      if (schedule.enabled && schedule.reminder_type === 'water' && schedule.schedule_type === 'interval') {
-        await applyWaterIntervalWindow(schedule);
-      }
+      await applyWaterIntervalWindow(schedule, rolling.length - index);
     }
+    await refreshRepeats();
     return 'done';
   });
 }
@@ -221,7 +242,14 @@ export function cancelAllReminders() {
  * Hoãn: đặt 1 thông báo KHÔNG lặp theo snooze_minutes đã cache từ profile (trigger DATE).
  * Dùng ID cố định theo schedule → bấm Hoãn 2 lần chỉ thay thế, không nhân đôi (tình huống 7).
  */
-export async function scheduleSnooze(scheduleId: string, userId: string, options: Partial<ReminderOptions> = {}) {
+export function scheduleSnooze(scheduleId: string, userId: string, options: Partial<ReminderOptions> = {}) {
+  return enqueue(async () => {
+    await scheduleSnoozeNow(scheduleId, userId, options);
+    await refreshRepeats();
+  });
+}
+
+async function scheduleSnoozeNow(scheduleId: string, userId: string, options: Partial<ReminderOptions>) {
   const preferences = await readCachedProfilePreferences(userId);
   const target = new Date(Date.now() + (preferences.snooze_minutes ?? SNOOZE_MINUTES) * 60 * 1000);
   if (isQuiet(target.getHours() * 60 + target.getMinutes(), options.quiet_start_time, options.quiet_end_time)) {
@@ -230,7 +258,7 @@ export async function scheduleSnooze(scheduleId: string, userId: string, options
   }
   await Notifications.scheduleNotificationAsync({
     identifier: snoozeNotificationId(scheduleId),
-    content: buildReminderContent({ id: scheduleId, user_id: userId, ...options }),
+    content: buildReminderContent({ id: scheduleId, user_id: userId, ...options }, { occurrence: target.getTime() }),
     trigger: {
       type: SchedulableTriggerInputTypes.DATE,
       date: target.getTime(),
@@ -240,12 +268,19 @@ export async function scheduleSnooze(scheduleId: string, userId: string, options
 }
 
 /** Nút "Nhắc thử sau 10 giây" để demo nhanh, không cần đợi đến giờ thật. */
-export async function scheduleTestReminder(userId: string) {
+export function scheduleTestReminder(userId: string) {
+  return enqueue(async () => {
+    await scheduleTestReminderNow(userId);
+    await refreshRepeats();
+  });
+}
+
+async function scheduleTestReminderNow(userId: string) {
   // Mỗi lượt nhắc thử là một thông báo riêng, kể cả khi thử nhiều lần trong ngày.
   const testId = `test-${newRequestId()}`;
   await Notifications.scheduleNotificationAsync({
     identifier: reminderNotificationId(testId, 0),
-    content: buildReminderContent({ id: testId, user_id: userId }),
+    content: buildReminderContent({ id: testId, user_id: userId }, { occurrence: Date.now() + TEST_REMINDER_SECONDS * 1000 }),
     trigger: {
       type: SchedulableTriggerInputTypes.TIME_INTERVAL,
       seconds: TEST_REMINDER_SECONDS,

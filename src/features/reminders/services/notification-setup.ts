@@ -7,10 +7,13 @@ import {
   ACTION_WATER_250,
   ACTION_WATER_500,
   REMINDER_CATEGORY_ID,
+  OLD_CHANNEL_IDS,
   REMINDER_CHANNEL_NAME,
+  REMINDER_SOUND,
+  RESULT_CHANNEL_NAME,
   WATER_REMINDER_CATEGORY_ID,
 } from '../constants';
-import { getReminderChannelId } from './notification-channel';
+import { getReminderChannelId, getResultChannelId } from './notification-channel';
 
 export type NotificationReadiness = {
   /** Người dùng cho phép hiện thông báo. */
@@ -65,8 +68,15 @@ async function performNotificationSetup(): Promise<NotificationReadiness> {
     await Notifications.setNotificationChannelAsync(channelId, {
       name: REMINDER_CHANNEL_NAME,
       importance: AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250],
+      vibrationPattern: [0, 400, 200, 400, 200, 400],
+      sound: REMINDER_SOUND,
     });
+    await Notifications.setNotificationChannelAsync(getResultChannelId()!, {
+      name: RESULT_CHANNEL_NAME,
+      importance: AndroidImportance.DEFAULT,
+    });
+    // Kênh cũ dùng tiếng mặc định; xóa để Cài đặt của máy không hiện 2 kênh nhắc.
+    await Promise.all(OLD_CHANNEL_IDS.map((id) => Notifications.deleteNotificationChannelAsync(id).catch(() => undefined)));
   }
 
   let permission = await Notifications.getPermissionsAsync();

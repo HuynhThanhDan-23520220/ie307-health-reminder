@@ -13,7 +13,7 @@ import { COLORS, FONTS, RADIUS, SPACING, useAppTheme } from '../../../theme';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { DAY_LABELS, ReminderForm } from '../components/ReminderForm';
 import { validateSchedule, assertWeeklyCapacity, type ReminderOptions } from '../reminder-schema';
-import { TEST_REMINDER_SECONDS } from '../constants';
+import { REPEAT_AFTER_MINUTES, TEST_REMINDER_SECONDS } from '../constants';
 import { ReminderEditingContext } from '../reminder-editing-context';
 import {
   ReminderSchedule,
@@ -303,6 +303,9 @@ export const RemindersScreen: React.FC = () => {
           Tạo lịch nhắc mới
         </AppText>
       </View>
+      <AppText variant="bodySmall" color={COLORS.textSecondary} style={styles.noticeSpacing}>
+        {`Nếu bạn chưa phản hồi, app sẽ nhắc lại sau ${REPEAT_AFTER_MINUTES.join(' và ')} phút.`}
+      </AppText>
       <ReminderForm
         initialTime="09:00"
         initialDays={[1, 2, 3, 4, 5]}
