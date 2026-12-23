@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useMemo } from 'react';
-import { useWindowDimensions } from 'react-native';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { AccessibilityInfo, useWindowDimensions } from 'react-native';
 import { FONT_SIZES, FontSizeVariant, SPACING } from './tokens';
 
 
@@ -15,6 +15,7 @@ export interface ResponsiveMetrics {
 
 export interface LayoutContextValue {
   fontsLoaded: boolean;
+  reduceMotion: boolean;
   responsive: ResponsiveMetrics;
   getFontSize: (variant?: FontSizeVariant) => number;
   getLineHeight: (variant?: FontSizeVariant) => number;
@@ -26,6 +27,26 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode; fontsLoaded?:
   children, fontsLoaded = false,
 }) => {
   const { width, height, fontScale } = useWindowDimensions();
+
+  // Chờ thiết bị trả lời rồi mới bật hiệu ứng. Nếu người dùng vừa đổi cài đặt,
+  // ưu tiên sự kiện mới nhất thay vì kết quả truy vấn ban đầu.
+  const [reduceMotion, setReduceMotion] = useState(true);
+  useEffect(() => {
+    let useInitialValue = true;
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', enabled => {
+      useInitialValue = false;
+      setReduceMotion(enabled);
+    });
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(enabled => {
+        if (useInitialValue) setReduceMotion(enabled);
+      })
+      .catch(() => { /* Giữ giao diện tĩnh nếu máy không hỗ trợ. */ });
+    return () => {
+      useInitialValue = false;
+      subscription?.remove();
+    };
+  }, []);
 
   const value = useMemo<LayoutContextValue>(() => {
     const isSmallScreen = width < 360;
@@ -48,6 +69,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode; fontsLoaded?:
 
     return {
       fontsLoaded,
+      reduceMotion,
       responsive: {
         width,
         height,
@@ -60,7 +82,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode; fontsLoaded?:
       getFontSize,
       getLineHeight,
     };
-  }, [width, height, fontScale, fontsLoaded]);
+  }, [width, height, fontScale, fontsLoaded, reduceMotion]);
 
   return <LayoutContext.Provider value={value}>{children}</LayoutContext.Provider>;
 };

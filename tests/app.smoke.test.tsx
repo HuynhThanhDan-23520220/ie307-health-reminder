@@ -1,7 +1,8 @@
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AppState } from 'react-native';
+import * as ExpoLinking from 'expo-linking';
+import { Alert, AppState, Linking, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { enableScreens } from 'react-native-screens';
 import { AppNavigator } from '../src/app/AppNavigator';
@@ -15,7 +16,11 @@ enableScreens(false);
 // Jest has no native Expo manifest; keep navigation real and stub only its URL origin.
 jest.mock('expo-linking', () => ({
   ...jest.requireActual('expo-linking'),
-  createURL: (path: string) => `breakflow://${path.replace(/^\//, '')}`,
+  createURL: (path: string, options?: { queryParams?: Record<string, string> }) => {
+    const query = new URLSearchParams(options?.queryParams).toString();
+    return `littlesteps://${path.replace(/^\//, '')}${query ? '?' + query : ''}`;
+  },
+  openURL: jest.fn(async () => true),
   getInitialURL: jest.fn(async () => null),
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
@@ -63,7 +68,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-function mockDashboard(minutes: number[], target: number | null = 30) {
+function mockDashboard(minutes: number[], target: number | null = 30, name: string | null = 'Danh') {
   jest.mocked(supabase.auth.getSession).mockResolvedValue({
     data: { session: {
       access_token: 'access', refresh_token: 'refresh', token_type: 'bearer', expires_in: 3600,
@@ -84,12 +89,18 @@ function mockDashboard(minutes: number[], target: number | null = 30) {
     error: null,
   }));
   jest.mocked(supabase.from).mockImplementation((table: string) => {
-    const profile = { display_name: 'Danh', time_zone: 'Asia/Ho_Chi_Minh' };
+    const profile = { display_name: name, time_zone: 'Asia/Ho_Chi_Minh' };
     const goal = target === null ? null : { daily_target_minutes: target };
     return {
       insert,
       select: () => ({
         eq: () => ({ maybeSingle: async () => ({ data: table === 'profiles' ? profile : goal, error: null }) }),
+        gte: () => ({ lt: () => ({ order: async () => ({
+          data: minutes.map((duration_minutes, index) => ({
+            id: String(index), duration_minutes, occurred_at: new Date().toISOString(), note: null,
+          })),
+          error: null,
+        }) }) }),
         lt: () => ({ order: () => ({ order: () => ({ range }) }) }),
       }),
     } as unknown as ReturnType<typeof supabase.from>;
@@ -106,6 +117,24 @@ async function renderDashboard() {
     </SafeAreaProvider>,
   );
 }
+
+test('đổi tab cập nhật tiêu đề và chỉ đánh dấu một mục đang chọn', async () => {
+  mockDashboard([]);
+  await renderDashboard();
+  for (const [label, title] of [
+    ['Trang chủ', 'LittleSteps'],
+    ['Nhật ký', 'Nhật ký vận động'],
+    ['Lịch nhắc', 'Lịch nhắc'],
+    ['Tài khoản', 'Tài khoản'],
+    ['Trang chủ', 'LittleSteps'],
+  ]) {
+    const name = new RegExp('^' + label + ', tab');
+    await fireEvent.press(screen.getByRole('button', { name }));
+    expect(await screen.findByRole('header', { name: title })).toBeOnTheScreen();
+    expect(screen.getAllByRole('button', { name: /, tab/, selected: true })).toHaveLength(1);
+    expect(screen.getByRole('button', { name, selected: true })).toBeOnTheScreen();
+  }
+});
 
 test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật ký', async () => {
   const { insert } = mockDashboard([20]);
@@ -128,10 +157,12 @@ test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật
     note: 'Vươn vai',
     request_id: expect.any(String),
   }));
+  // Lưu xong, Nhật ký mở danh sách hôm nay. Quay về Trang chủ để xem tổng mới.
+  expect(await screen.findByText('2 lần ghi')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
   expect(await screen.findByText('25 / 30 phút')).toBeOnTheScreen();
 
-  // A second identical amount is a new navigation event, not a duplicate render.
-  // AppButton intentionally ignores repeated presses within 600 ms.
+  // Bấm lại cùng một phím tắt vẫn phải mở được lượt ghi mới.
   await act(() => jest.advanceTimersByTimeAsync(601));
   await fireEvent.press(screen.getByRole('button', { name: 'Vươn vai 5 phút' }));
   await act(() => jest.advanceTimersByTimeAsync(1000));
@@ -140,6 +171,8 @@ test('mở trang chủ và chuyển dữ liệu từ thao tác nhanh sang nhật
   await act(() => jest.advanceTimersByTimeAsync(1000));
   expect(insert).toHaveBeenCalledTimes(2);
   expect(insert.mock.calls[1][0].request_id).not.toBe(insert.mock.calls[0][0].request_id);
+  expect(await screen.findByText('3 lần ghi')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
   expect(await screen.findByText('30 / 30 phút')).toBeOnTheScreen();
 });
 
@@ -293,24 +326,54 @@ test('kết quả hoàn thành từ TV4 làm mới dữ liệu, không ghi thêm
   expect(insert).not.toHaveBeenCalled();
 });
 
-test('ghi nhanh đi bộ mở đúng form và hủy vẫn giữ bản nháp Nhật ký', async () => {
+test('rời Nhật ký khi chưa lưu phải hỏi trước, chỉ xóa bản nháp khi xác nhận', async () => {
   const { insert } = mockDashboard([]);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await renderDashboard();
-  await screen.findByText('0 / 30 phút');
   const note = 'Ví dụ: đi bộ quanh công viên';
   await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
   await fireEvent.changeText(await screen.findByPlaceholderText(note), 'Bản nháp');
   await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
-  await fireEvent.press(await screen.findByRole('button', { name: 'Đi bộ 15 phút' }));
-  expect(await screen.findByPlaceholderText(note)).toHaveDisplayValue('Đi bộ');
-  expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('15');
-  await fireEvent.press(screen.getByRole('button', { name: 'Hủy' }));
+  expect(alert.mock.calls[0][0]).toBe('Bạn có vận động chưa lưu');
+  expect(alert.mock.calls[0][2]).toContainEqual({ text: 'Tiếp tục ghi', style: 'cancel' });
+  expect(screen.getByPlaceholderText(note)).toHaveDisplayValue('Bản nháp');
+
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  const discard = alert.mock.calls[1][2]?.find(button => button.text === 'Bỏ nội dung');
+  expect(discard?.onPress).toBeDefined();
+  await act(() => { discard?.onPress?.(); });
+  expect(await screen.findByText('0 / 30 phút')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
-  expect(await screen.findByPlaceholderText(note)).toHaveDisplayValue('Bản nháp');
+  expect(await screen.findByPlaceholderText(note)).toHaveDisplayValue('');
   expect(insert).not.toHaveBeenCalled();
 });
 
-test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và không đồng bộ lại khi chuyển tab', async () => {
+test('ghi nhanh đi bộ mở lại đúng dữ liệu sau khi chuyển sang danh sách', async () => {
+  const { insert } = mockDashboard([]);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await renderDashboard();
+  for (let i = 0; i < 2; i++) {
+    await act(() => jest.advanceTimersByTimeAsync(601));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Đi bộ 15 phút' }));
+    expect(await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Đi bộ');
+    expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('15');
+    await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    expect(alert).toHaveBeenLastCalledWith(
+      'Bạn đang ghi vận động',
+      expect.any(String),
+      expect.any(Array),
+    );
+    const buttons = alert.mock.calls[alert.mock.calls.length - 1][2];
+    const discard = buttons?.find(button => button.text === 'Bỏ nội dung');
+    expect(discard?.onPress).toBeDefined();
+    await act(() => { discard?.onPress?.(); });
+    expect(await screen.findByText(/Hôm nay bạn chưa ghi vận động nào/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  }
+  expect(insert).not.toHaveBeenCalled();
+});
+
+test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng bộ lại khi chuyển tab', async () => {
   const testUser = {
     id: 'rem-user-1',
     email: 'rem@example.com',
@@ -339,6 +402,7 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
     days_of_week: [1, 2, 3, 4, 5],
     enabled: true,
   };
+  let serverRow = { ...createdRow };
 
   jest.mocked(supabase.from).mockReturnValue({
     select: jest.fn(() => ({
@@ -347,9 +411,13 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
     insert: jest.fn(() => ({
       select: jest.fn().mockResolvedValue({ data: [createdRow], error: null }),
     })),
-    update: jest.fn(() => ({
+    // Server giả: trả về dòng đã gộp các trường vừa sửa.
+    update: jest.fn((input: Partial<typeof createdRow>) => ({
       eq: jest.fn(() => ({
-        select: jest.fn().mockResolvedValue({ data: [{ ...createdRow, enabled: false }], error: null }),
+        select: jest.fn(async () => {
+          serverRow = { ...serverRow, ...input };
+          return { data: [serverRow], error: null };
+        }),
       })),
     })),
     delete: jest.fn(() => ({
@@ -373,6 +441,11 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
   expect(await screen.findByText('Tạo lịch nhắc mới')).toBeOnTheScreen();
   expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
 
+  await fireEvent.press(screen.getByRole('button', { name: 'Nhắc thử sau 10 giây' }));
+  expect(await screen.findByText('Sẽ nhắc thử sau 10 giây, hãy ra màn hình chính.')).toBeOnTheScreen();
+  await act(() => jest.advanceTimersByTimeAsync(10000));
+  expect(screen.queryByText('Sẽ nhắc thử sau 10 giây, hãy ra màn hình chính.')).toBeNull();
+
   // Chuyển sang Trang chủ rồi quay lại Lịch nhắc: không đồng bộ lại toàn bộ lịch
   await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
   await fireEvent.press(screen.getByRole('button', { name: /^Lịch nhắc, tab/ }));
@@ -384,23 +457,78 @@ test('màn hình Lịch nhắc giữ thao tác tạo/bật-tắt/xóa gốc và 
   await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu lịch nhắc' }));
   expect(await screen.findByText('Đã tạo lịch 10:30.')).toBeOnTheScreen();
+  // Lịch vừa lưu phải xuất hiện đúng trạng thái và các ngày đã chọn.
+  expect(screen.getByText('Lịch đã lưu')).toBeOnTheScreen();
+  expect(screen.getByText('Đang bật')).toBeOnTheScreen();
+  expect(screen.getByText('Lặp: T2, T3, T4, T5, T6')).toBeOnTheScreen();
   expect(screen.getAllByText('10:30')).toHaveLength(2);
-  expect(screen.queryByRole('button', { name: 'Sửa' })).toBeNull();
 
+  // Sửa lịch có sẵn: đổi 10:30 → 11:45, bỏ T6. Server nhận đúng dữ liệu, thông báo được đặt lại.
+  jest.mocked(Notifications.scheduleNotificationAsync).mockClear();
+  jest.mocked(Notifications.cancelScheduledNotificationAsync).mockClear();
+  await act(() => jest.advanceTimersByTimeAsync(601));
+  await fireEvent.press(screen.getByRole('button', { name: 'Sửa' }));
+  expect(screen.getByText('Sửa lịch nhắc')).toBeOnTheScreen();
+
+  // Đang sửa mà bấm sang tab khác → hỏi trước; chọn "Tiếp tục sửa" thì ở lại, khung sửa vẫn mở.
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(alert.mock.calls[0][0]).toBe('Bạn đang sửa lịch nhắc');
+  expect(alert.mock.calls[0][2]).toContainEqual({ text: 'Tiếp tục sửa', style: 'cancel' });
+  expect(screen.getByText('Sửa lịch nhắc')).toBeOnTheScreen();
+
+  const pickers = screen.getAllByRole('button', { name: 'Chọn giờ nhắc' });
+  expect(pickers).toHaveLength(2);
+  await fireEvent.press(pickers[1]);
+  await fireEvent.press(screen.getByRole('button', { name: '11 giờ' }));
+  await fireEvent.press(screen.getByRole('button', { name: '45 phút' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận' }));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Ngày T6' })[1]);
+  await act(() => jest.advanceTimersByTimeAsync(601));
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(await screen.findByText('Đã cập nhật lịch 11:45.')).toBeOnTheScreen();
+  expect(serverRow).toMatchObject({ local_time: '11:45:00', days_of_week: [1, 2, 3, 4] });
+  expect(screen.getByText('11:45')).toBeOnTheScreen();
+  expect(screen.getByText('Lặp: T2, T3, T4, T5')).toBeOnTheScreen();
+  expect(screen.queryByText('Sửa lịch nhắc')).toBeNull();
+  expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledTimes(8);
+  expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(4);
+
+  // Sửa xong đã đóng khung → chuyển tab không hỏi nữa.
+  alert.mockClear();
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  expect(alert).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: /^Lịch nhắc, tab/ }));
+
+  // Mở sửa lại rồi chuyển tab, chọn "Bỏ thay đổi" → sang tab mới, khung sửa đóng.
+  await act(() => jest.advanceTimersByTimeAsync(601));
+  await fireEvent.press(screen.getByRole('button', { name: 'Sửa' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ thay đổi');
+  expect(discard?.onPress).toBeDefined();
+  await act(() => { discard?.onPress?.(); });
+  await fireEvent.press(screen.getByRole('button', { name: /^Lịch nhắc, tab/ }));
+  expect(screen.queryByText('Sửa lịch nhắc')).toBeNull();
+  alert.mockRestore();
+
+  // Bật/Tắt: chỉ thẻ đó đổi, form tạo mới KHÔNG bị loading/khóa.
   await act(() => jest.advanceTimersByTimeAsync(601));
   await fireEvent.press(screen.getByRole('button', { name: 'Tắt' }));
   expect(await screen.findByText('Đang tắt')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Lưu lịch nhắc' })).not.toBeDisabled();
 
   await act(() => jest.advanceTimersByTimeAsync(601));
   await fireEvent.press(screen.getByRole('button', { name: 'Xóa' }));
-  expect(screen.getAllByText('10:30')).toHaveLength(1);
+  expect(screen.queryByText('11:45')).toBeNull();
+  expect(screen.queryByText('Lịch đã lưu')).toBeNull();
 });
 
 test('tài khoản chưa có hoạt động và mục tiêu hiển thị dữ liệu trống', async () => {
   mockDashboard([], null);
   await renderDashboard();
   expect(await screen.findByText('Chưa đặt mục tiêu')).toBeOnTheScreen();
-  expect(screen.getByText('Danh')).toBeOnTheScreen();
+  expect(screen.getByText('Chào Danh!')).toBeOnTheScreen();
   expect(screen.getByText('0 phút')).toBeOnTheScreen();
   expect(screen.getByText('0 lượt')).toBeOnTheScreen();
   expect(screen.queryByRole('progressbar')).toBeNull();
@@ -408,12 +536,23 @@ test('tài khoản chưa có hoạt động và mục tiêu hiển thị dữ li
   expect(screen.queryByText(/Check-in nhanh|1200 ml|demo/i)).toBeNull();
 });
 
+test('chưa có tên thì chào chung và hiển thị đúng số phút còn thiếu để bắt đầu chuỗi', async () => {
+  mockDashboard([12], 30, null);
+  await renderDashboard();
+  expect(await screen.findByText('12 / 30 phút')).toBeOnTheScreen();
+  expect(screen.getByText('Chào bạn!')).toBeOnTheScreen();
+  expect(screen.getByRole('progressbar').props.accessibilityValue.now).toBe(40);
+  expect(screen.getByText('Còn 12 phút để bắt đầu chuỗi.')).toBeOnTheScreen();
+});
+
 test('vượt mục tiêu vẫn hiện phần trăm thực tế, thanh tiến độ dừng ở 100%', async () => {
   mockDashboard([15, 30]);
   await renderDashboard();
   expect(await screen.findByText('150%')).toBeOnTheScreen();
   expect(screen.getByRole('progressbar').props.accessibilityValue.now).toBe(100);
-  expect(screen.getByText('Chuỗi hiện tại 1 ngày · Kỷ lục 1 ngày')).toBeOnTheScreen();
+  expect(screen.getByText('1 ngày')).toBeOnTheScreen();
+  expect(screen.getByText('Kỷ lục 1 ngày')).toBeOnTheScreen();
+  expect(screen.getByText('Hôm nay đã đạt mốc giữ chuỗi.')).toBeOnTheScreen();
 });
 
 test('tải tiếp khi máy chủ trả về ít bản ghi hơn số lượt thực tế', async () => {
@@ -426,6 +565,32 @@ test('tải tiếp khi máy chủ trả về ít bản ghi hơn số lượt th�
   expect(await screen.findByText('30 / 30 phút')).toBeOnTheScreen();
   expect(range).toHaveBeenCalledTimes(2);
   expect(screen.getByText('2 lượt')).toBeOnTheScreen();
+});
+
+test.each([
+  ['profiles', 'Không đọc được hồ sơ.'],
+  ['goals', 'Không đọc được mục tiêu vận động.'],
+  ['activities', 'Không đọc được Nhật ký vận động.'],
+])('báo đúng lỗi đọc %s, không lộ chi tiết và tải lại được', async (source, message) => {
+  mockDashboard([12]);
+  const from = jest.mocked(supabase.from);
+  const original = from.getMockImplementation()!;
+  const failure = { data: null, error: { message: 'chi tiết riêng tư' } };
+  from.mockImplementation(table => {
+    if (table !== source) return original(table);
+    return {
+      select: () => ({
+        eq: () => ({ maybeSingle: async () => failure }),
+        lt: () => ({ order: () => ({ order: () => ({ range: async () => failure }) }) }),
+      }),
+    } as unknown as ReturnType<typeof supabase.from>;
+  });
+  await renderDashboard();
+  expect(await screen.findByText(message)).toBeOnTheScreen();
+  expect(screen.queryByText(/chi tiết riêng tư|0 \/ 30 phút/)).toBeNull();
+  from.mockImplementation(original);
+  await fireEvent.press(screen.getByRole('button', { name: 'Thử lại' }));
+  expect(await screen.findByText('12 / 30 phút')).toBeOnTheScreen();
 });
 
 test('lỗi tải nhật ký cho phép thử lại và lấy tổng từ các bản ghi', async () => {
@@ -481,4 +646,140 @@ test('đổi tài khoản thì tải lại tiến độ theo UID mới', async (
   });
   expect(await screen.findByText('0 / 30 phút')).toBeOnTheScreen();
   expect(screen.queryByText('21 / 30 phút')).toBeNull();
+});
+
+test.each([0, 21, 34, 48])('vùng an toàn dưới %i vẫn giữ đủ chỗ cho bốn tab', async bottom => {
+  mockDashboard([]);
+  await render(
+    <SafeAreaProvider initialMetrics={{
+      frame: { x: 0, y: 0, width: 375, height: 812 },
+      insets: { top: 44, bottom, left: 0, right: 0 },
+    }}>
+      <LayoutProvider>
+        <AuthProvider><AppNavigator /></AuthProvider>
+      </LayoutProvider>
+    </SafeAreaProvider>,
+  );
+  const tabs = screen.getAllByRole('button', { name: /, tab/ });
+  expect(tabs).toHaveLength(4);
+  let list = tabs[0].parent;
+  while (list && list.props.role !== 'tablist') list = list.parent;
+  expect(list?.parent).toBeDefined();
+  const bar = StyleSheet.flatten(list?.parent?.props.style);
+  expect(bar.paddingBottom).toBeGreaterThanOrEqual(bottom);
+  expect(bar.height - bar.paddingBottom - bar.paddingTop - bar.borderTopWidth).toBeGreaterThanOrEqual(48);
+});
+
+test('đồng hồ vẫn chạy khi lưu ghi nhanh thất bại rồi thử lại', async () => {
+  const { insert } = mockDashboard([7]);
+  insert.mockRejectedValueOnce(new Error('Mất kết nối'));
+  await renderDashboard();
+  await pressTimer('Bắt đầu phiên');
+  await fireEvent.press(screen.getByRole('button', { name: 'Đi bộ 15 phút' }));
+  const note = await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên');
+  await fireEvent.changeText(note, 'Đi bộ quanh sân');
+  await advanceSeconds(10);
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu vận động' }));
+  expect(await screen.findByText(/Chưa lưu được: Mất kết nối/)).toBeOnTheScreen();
+  expect(note).toHaveDisplayValue('Đi bộ quanh sân');
+  await advanceSeconds(1);
+  await fireEvent.press(screen.getByRole('button', { name: 'Thử lại' }));
+  expect(await screen.findByText('2 lần ghi')).toBeOnTheScreen();
+  expect(insert).toHaveBeenCalledTimes(2);
+  expect(insert.mock.calls[1][0]).toEqual(insert.mock.calls[0][0]);
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  expect(await screen.findByText('22 / 30 phút')).toBeOnTheScreen();
+  expect(screen.getByText('00:00:11')).toBeOnTheScreen();
+});
+
+test('phiên nghỉ đang chạy được cách ly khi đổi tài khoản', async () => {
+  const { insert } = mockDashboard([]);
+  await renderDashboard();
+  await pressTimer('Bắt đầu phiên');
+  await pressTimer('Đứng nghỉ 5 phút');
+  await advanceSeconds(40);
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Thiếu phiên đăng nhập kiểm thử');
+  const authChange = jest.mocked(supabase.auth.onAuthStateChange).mock.calls[0][0];
+  await act(async () => {
+    await authChange('SIGNED_IN', { ...session, user: { ...session.user, id: 'tv1-other' } });
+  });
+  expect(await screen.findByRole('button', { name: 'Bắt đầu phiên' })).toBeOnTheScreen();
+  await advanceSeconds(20);
+  await act(async () => { await authChange('SIGNED_IN', session); });
+  expect(await screen.findByText('00:04:00')).toBeOnTheScreen();
+  expect(insert).not.toHaveBeenCalled();
+});
+
+function logNotification(url: string): Notifications.NotificationResponse {
+  return {
+    actionIdentifier: Notifications.DEFAULT_ACTION_IDENTIFIER,
+    notification: {
+      date: Date.now(),
+      request: {
+        identifier: 'nhac-ghi',
+        trigger: null,
+        content: {
+          title: 'Ghi vận động', subtitle: null, body: null, categoryIdentifier: null, sound: null,
+          threadIdentifier: null, data: { kind: 'open-log', url },
+        },
+      },
+    },
+  };
+}
+
+test.each(['breakflow', 'littlesteps'])('chạm thông báo %s mở đúng form và không tự lưu', async scheme => {
+  const { insert } = mockDashboard([]);
+  const listen = jest.spyOn(Linking, 'addEventListener');
+  await renderDashboard();
+  const respond = jest.mocked(Notifications.addNotificationResponseReceivedListener).mock.calls[0][0];
+  await act(async () => { respond(logNotification(`${scheme}://log?prefillMinutes=15&activityType=walk`)); });
+  const url = jest.mocked(ExpoLinking.openURL).mock.calls[0][0];
+  expect(url).toBe('littlesteps://log?prefillMinutes=15&activityType=walk');
+  // Mô phỏng hệ điều hành chuyển liên kết đã mở về React Navigation.
+  const onUrl = listen.mock.calls.find(([event]) => event === 'url')?.[1];
+  if (!onUrl) throw new Error('Chưa đăng ký nhận liên kết');
+  await act(async () => { onUrl({ url }); });
+  expect(await screen.findByDisplayValue('Đi bộ')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('15');
+  expect(insert).not.toHaveBeenCalled();
+});
+
+test.each(['thêm', 'sửa'])('mở liên kết khi đang %s vận động phải giữ bản nháp chờ xác nhận', async mode => {
+  const { insert } = mockDashboard([8]);
+  const listen = jest.spyOn(Linking, 'addEventListener');
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await renderDashboard();
+  await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
+  if (mode === 'sửa') {
+    await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Sửa' }));
+    expect(await screen.findByText('Sửa vận động')).toBeOnTheScreen();
+  }
+  await fireEvent.changeText(await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên'), 'Bản nháp');
+  const onUrl = listen.mock.calls.find(([event]) => event === 'url')?.[1];
+  if (!onUrl) throw new Error('Chưa đăng ký nhận liên kết');
+  await act(async () => { onUrl({ url: 'littlesteps://log?prefillMinutes=5&activityType=stretch' }); });
+  expect(screen.getByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Bản nháp');
+  expect(alert.mock.calls[0][2]).toContainEqual({ text: 'Tiếp tục ghi', style: 'cancel' });
+  const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ nội dung');
+  expect(discard?.onPress).toBeDefined();
+  await act(() => { discard?.onPress?.(); });
+  expect(await screen.findByDisplayValue('Vươn vai')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('5');
+  expect(insert).not.toHaveBeenCalled();
+});
+
+test('mở app từ thông báo cũ chỉ chuyển liên kết một lần và xóa phản hồi đã xử lý', async () => {
+  const { insert } = mockDashboard([]);
+  jest.mocked(Notifications.getLastNotificationResponse).mockReturnValueOnce(
+    logNotification('breakflow://log?prefillMinutes=5&activityType=stretch'),
+  );
+  await renderDashboard();
+  expect(ExpoLinking.openURL).toHaveBeenCalledWith('littlesteps://log?prefillMinutes=5&activityType=stretch');
+  expect(Notifications.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
+  await screen.unmount();
+  await renderDashboard();
+  expect(ExpoLinking.openURL).toHaveBeenCalledTimes(1);
+  expect(insert).not.toHaveBeenCalled();
 });

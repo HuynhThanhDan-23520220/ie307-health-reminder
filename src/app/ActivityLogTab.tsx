@@ -1,66 +1,38 @@
-import { useRef, useState } from 'react';
-import { View } from 'react-native';
-import { ScreenContainer } from '../components';
-import { activityRepo } from '../features/activity-log/activityRepo';
-import ActivityForm from '../features/activity-log/components/ActivityForm';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import ActivityLogScreen, { ActivityLogScreenProps } from '../features/activity-log/screens/ActivityLogScreen';
-import { newRequestId } from '../utils/requestId';
+import { Activity } from '../features/activity-log/activityRepo';
 
-// Keep the normal journal mounted so opening a shortcut preserves an edit in progress.
+export const ActivityEditingContext = createContext<(unsaved: boolean, discard?: () => void) => void>(() => {});
+
 export function ActivityLogTab({ navigation, route }: ActivityLogScreenProps) {
-  const minutes = route.params?.prefillMinutes;
-  const type = route.params?.activityType;
-  const quick = minutes !== undefined && (type === 'stretch' || type === 'walk');
+  const reportEditing = useContext(ActivityEditingContext);
+  const [editing, setEditing] = useState<Activity | null>(null);
+  const [unsavedAdd, setUnsavedAdd] = useState(false);
+  const discardAddRef = useRef<() => void>(() => {});
+
+  const discardUnsaved = useCallback(() => {
+    setEditing(null);
+    setUnsavedAdd(false);
+    discardAddRef.current();
+  }, []);
+
+  const reportUnsaved = useCallback((dirty: boolean, discard?: () => void) => {
+    setUnsavedAdd(dirty);
+    if (discard) discardAddRef.current = discard;
+    reportEditing(editing !== null || dirty, discardUnsaved);
+  }, [discardUnsaved, editing, reportEditing]);
+
+  useEffect(() => {
+    reportEditing(editing !== null || unsavedAdd, discardUnsaved);
+  }, [discardUnsaved, editing, reportEditing, unsavedAdd]);
 
   return (
-    <>
-      <View style={{ flex: 1, display: quick ? 'none' : 'flex' }}>
-        <ActivityLogScreen
-          navigation={navigation}
-          route={quick ? { ...route, params: undefined } : route}
-        />
-      </View>
-      {quick && (
-        <QuickEntry
-          key={`${type}-${minutes}`}
-          minutes={minutes}
-          note={type === 'stretch' ? 'Vươn vai' : 'Đi bộ'}
-          onClose={() => {
-            navigation.setParams({ prefillMinutes: undefined, activityType: undefined });
-            navigation.navigate('HomeTab');
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-function QuickEntry({ minutes, note, onClose }: {
-  minutes: number;
-  note: string;
-  onClose: () => void;
-}) {
-  const [requestId] = useState(newRequestId);
-  const saving = useRef(false);
-  return (
-    <ScreenContainer scrollable={false}>
-      <ActivityForm
-        initial={{ durationMinutes: minutes, note }}
-        submitLabel="Lưu vận động"
-        onCancel={() => {
-          if (!saving.current) onClose();
-        }}
-        onSubmit={async values => {
-          if (saving.current) return;
-          saving.current = true;
-          try {
-            await activityRepo.create(values, requestId);
-            onClose();
-          } finally {
-            saving.current = false;
-          }
-        }}
-      />
-    </ScreenContainer>
+    <ActivityLogScreen
+      navigation={navigation}
+      route={route}
+      editingActivity={editing}
+      onEditingActivityChange={setEditing}
+      onAddFormDirtyChange={reportUnsaved}
+    />
   );
 }

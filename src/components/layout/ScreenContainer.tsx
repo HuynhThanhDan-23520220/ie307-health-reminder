@@ -4,10 +4,12 @@ import {
   View,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
   ViewStyle,
   StyleProp,
+  type ScrollViewInstance,
 } from 'react-native';
+import { HeaderHeightContext } from '@react-navigation/elements';
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS, SPACING, useAppTheme } from '../../theme';
 
@@ -16,6 +18,8 @@ export interface ScreenContainerProps {
   scrollable?: boolean;
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
+  /** Tham chiếu tới ScrollView bên trong, để màn hình tự cuộn tới một vị trí (vd. khung sửa lịch nhắc). */
+  scrollRef?: React.Ref<ScrollViewInstance>;
 }
 
 /**
@@ -27,8 +31,13 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   scrollable = true,
   style,
   contentContainerStyle,
+  scrollRef,
 }) => {
   const { responsive } = useAppTheme();
+
+  // Khi đăng nhập hoặc đặt lại mật khẩu, màn hình tự chừa chỗ cho cả hai mép.
+  const headerHeight = React.useContext(HeaderHeightContext) ?? 0;
+  const tabHeight = React.useContext(BottomTabBarHeightContext) ?? 0;
 
   const innerContent = (
     <View
@@ -46,17 +55,26 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   );
 
   return (
-    <SafeAreaView style={[styles.safeArea, style]} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={[styles.safeArea, style]} edges={{
+      top: headerHeight ? 'off' : 'additive',
+      bottom: tabHeight ? 'off' : 'additive',
+      left: 'additive',
+      right: 'additive',
+    }}>
       <KeyboardAvoidingView
         style={styles.flexOne}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={headerHeight}
+        // Android edge-to-edge also needs explicit keyboard avoidance.
+        behavior="padding"
       >
         {scrollable ? (
           <ScrollView
+            ref={scrollRef}
             style={styles.flexOne}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="none"
           >
             {innerContent}
           </ScrollView>

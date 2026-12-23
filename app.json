@@ -2,9 +2,9 @@
   "expo": {
     "name": "LittleSteps",
     "icon": "./assets/brand/icon.png",
-    "slug": "breakflow-app",
+    "slug": "littlesteps",
     "version": "1.0.0",
-    "scheme": "breakflow",
+    "scheme": "littlesteps",
     "orientation": "portrait",
     "plugins": [
       "expo-secure-store",
@@ -26,15 +26,21 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.ie307.breakflow"
+      "bundleIdentifier": "com.ie307.littlesteps"
     },
     "android": {
-      "package": "com.ie307.breakflow",
+      "package": "com.ie307.littlesteps",
       "permissions": [
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.SCHEDULE_EXACT_ALARM",
         "android.permission.RECEIVE_BOOT_COMPLETED"
       ]
+    },
+    "owner": "huynhthanhdan",
+    "extra": {
+      "eas": {
+        "projectId": "1036bb55-19a7-4666-ac37-9e68ff3b3931"
+      }
     }
   }
 }

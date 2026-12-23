@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import { newRequestId } from '../../../utils/requestId';
 import {
   REMINDER_CATEGORY_ID,
   REMINDER_CHANNEL_ID,
@@ -66,20 +67,23 @@ export async function applySchedule(schedule: ReminderSchedule) {
   if (!schedule.enabled) return;
 
   const [hour, minute] = schedule.local_time.split(':').map(Number);
-  for (const isoDay of schedule.days_of_week) {
-    await Notifications.scheduleNotificationAsync({
-      // Đặt lại với cùng identifier sẽ THAY THẾ lịch cũ, không tạo bản trùng.
-      identifier: reminderNotificationId(schedule.id, isoDay),
-      content: buildReminderContent(schedule),
-      trigger: {
-        type: SchedulableTriggerInputTypes.WEEKLY,
-        weekday: toExpoWeekday(isoDay),
-        hour,
-        minute,
-        channelId: REMINDER_CHANNEL_ID,
-      },
-    });
-  }
+  // Đặt các ngày SONG SONG thay vì lần lượt → bấm Bật/Sửa phản hồi nhanh hơn.
+  await Promise.all(
+    schedule.days_of_week.map((isoDay) =>
+      Notifications.scheduleNotificationAsync({
+        // Đặt lại với cùng identifier sẽ THAY THẾ lịch cũ, không tạo bản trùng.
+        identifier: reminderNotificationId(schedule.id, isoDay),
+        content: buildReminderContent(schedule),
+        trigger: {
+          type: SchedulableTriggerInputTypes.WEEKLY,
+          weekday: toExpoWeekday(isoDay),
+          hour,
+          minute,
+          channelId: REMINDER_CHANNEL_ID,
+        },
+      }),
+    ),
+  );
 }
 
 /** Đồng bộ lại toàn bộ: dùng sau khi đăng nhập / mở app / tải danh sách từ server. */
@@ -112,9 +116,11 @@ export async function scheduleSnooze(scheduleId: string, userId: string) {
 
 /** Nút "Nhắc thử sau 10 giây" để demo nhanh, không cần đợi đến giờ thật. */
 export async function scheduleTestReminder(userId: string) {
+  // Mỗi lượt nhắc thử là một thông báo riêng, kể cả khi thử nhiều lần trong ngày.
+  const testId = `test-${newRequestId()}`;
   await Notifications.scheduleNotificationAsync({
-    identifier: 'rem:test:0',
-    content: buildReminderContent({ id: 'test', user_id: userId }),
+    identifier: reminderNotificationId(testId, 0),
+    content: buildReminderContent({ id: testId, user_id: userId }),
     trigger: {
       type: SchedulableTriggerInputTypes.TIME_INTERVAL,
       seconds: TEST_REMINDER_SECONDS,

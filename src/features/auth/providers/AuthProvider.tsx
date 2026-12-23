@@ -2,12 +2,10 @@ import { cancelAllReminders } from '../../reminders/services/reminder-scheduler'
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { AppState, Platform } from 'react-native';
 import type { Session, User } from '@supabase/supabase-js';
-import * as Linking from 'expo-linking';
 import { supabase } from '../../../services/supabase';
 import * as authService from '../services/auth.service';
-import { isPasswordRecoveryUrl } from '../services/password-recovery';
-
-type AuthOperation = 'signIn' | 'signUp' | 'signOut' | 'requestPasswordReset' | 'recoveryLink' | 'updatePassword';
+type AuthOperation = 'signIn' | 'signUp' | 'signOut' | 'requestPasswordReset' | 'verifyOtp' | 'resendOtp' | 'cancelOtp' | 'updatePassword';
+type OtpChallenge = { email: string; purpose: authService.OtpPurpose };
 
 interface AuthContextValue {
   session: Session | null;
@@ -17,14 +15,21 @@ interface AuthContextValue {
   isSigningUp: boolean;
   isSigningOut: boolean;
   isSendingPasswordReset: boolean;
-  isHandlingRecoveryLink: boolean;
+  isVerifyingOtp: boolean;
+  isResendingOtp: boolean;
+  isCancellingOtp: boolean;
   isUpdatingPassword: boolean;
   passwordRecovery: 'none' | 'editing' | 'complete';
+  recoveryEmail: string | null;
+  otpChallenge: OtpChallenge | null;
   error: authService.AuthOperationError | null;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string) => Promise<{ requiresEmailConfirmation: boolean }>;
   signOut: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
+  verifyOtp: (token: string) => Promise<authService.OtpPurpose>;
+  resendOtp: () => Promise<void>;
+  cancelOtp: () => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
   clearError: () => void;
 }
@@ -36,6 +41,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [isInitializing, setIsInitializing] = useState(true);
   const [operation, setOperation] = useState<AuthOperation | null>(null);
   const [passwordRecovery, setPasswordRecovery] = useState<'none' | 'editing' | 'complete'>('none');
+  const [recoveryEmail, setRecoveryEmail] = useState<string | null>(null);
+  const [otpChallenge, setOtpChallenge] = useState<OtpChallenge | null>(null);
   const recoveryUserId = useRef<string | null>(null);
   const [error, setError] = useState<authService.AuthOperationError | null>(null);
   const pendingOperation = useRef(false);
@@ -53,13 +60,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
       // [TV4] Đăng xuất → hủy toàn bộ lời nhắc của tài khoản cũ (tình huống 4).
       if (event === 'SIGNED_OUT' && Platform.OS !== 'web') void cancelAllReminders();
       setSession(nextSession);
-      if (event === 'PASSWORD_RECOVERY' && nextSession) {
-        recoveryUserId.current = nextSession.user.id;
-        setPasswordRecovery('editing');
-      } else if (!nextSession || (recoveryUserId.current && recoveryUserId.current !== nextSession.user.id)) {
-        recoveryUserId.current = null;
-        setPasswordRecovery('none');
-      }
       setError(null);
       setIsInitializing(false);
     });
@@ -116,46 +116,67 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    const seen = new Set<string>();
-    const handleUrl = async (url: string | null) => {
-      if (!active || !url || !isPasswordRecoveryUrl(url) || seen.has(url)) return;
-      seen.add(url);
-      try {
-        await runOperation('recoveryLink', () => authService.acceptPasswordRecoveryLink(url));
-      } catch (linkError) {
-        seen.delete(url);
-        if (active) setError(authService.toAuthOperationError(linkError));
-      }
-    };
-    const subscription = Linking.addEventListener('url', ({ url }) => { void handleUrl(url); });
-    void Linking.getInitialURL().then(handleUrl).catch(() => {
-      if (active) setError(new authService.AuthOperationError('link_error', 'Không đọc được liên kết mở ứng dụng. Vui lòng thử mở lại email.'));
-    });
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, [runOperation]);
-
   const signIn = useCallback(async (email: string, password: string) => {
-    await runOperation('signIn', () => authService.signIn(email, password));
-  }, [runOperation]);
+    await runOperation('signIn', async () => {
+      if (otpChallenge || passwordRecovery !== 'none') {
+        throw new authService.AuthOperationError('otp_in_progress', 'Hãy hoàn tất hoặc hủy yêu cầu OTP trước khi đăng nhập.');
+      }
+      await authService.signIn(email, password);
+    });
+  }, [runOperation, otpChallenge, passwordRecovery]);
   const signUp = useCallback((email: string, password: string) => (
-    runOperation('signUp', () => authService.signUp(email, password))
-  ), [runOperation]);
+    runOperation('signUp', async () => {
+      if (session || otpChallenge || passwordRecovery !== 'none') throw new authService.AuthOperationError('otp_in_progress', 'Hãy kết thúc phiên hiện tại trước khi đăng ký.');
+      const result = await authService.signUp(email, password);
+      if (mounted.current) setOtpChallenge({ email: email.trim(), purpose: 'signup' });
+      return result;
+    })
+  ), [runOperation, session, otpChallenge, passwordRecovery]);
   const signOut = useCallback(() => runOperation('signOut', authService.signOut), [runOperation]);
   const requestPasswordReset = useCallback((email: string) => (
-    runOperation('requestPasswordReset', () => authService.requestPasswordReset(email))
-  ), [runOperation]);
-  const updatePassword = useCallback((password: string) => runOperation('updatePassword', async () => {
-    if (passwordRecovery !== 'editing' || !session || recoveryUserId.current !== session.user.id) {
-      throw new authService.AuthOperationError('recovery_required', 'Vui lòng mở liên kết khôi phục hợp lệ trước khi đổi mật khẩu.');
+    runOperation('requestPasswordReset', async () => {
+      if (session || otpChallenge || passwordRecovery !== 'none') throw new authService.AuthOperationError('otp_in_progress', 'Hãy kết thúc phiên hiện tại trước khi khôi phục mật khẩu.');
+      await authService.requestPasswordReset(email);
+      if (mounted.current) setOtpChallenge({ email: email.trim(), purpose: 'recovery' });
+    })
+  ), [runOperation, session, otpChallenge, passwordRecovery]);
+  const resendOtp = useCallback(() => runOperation('resendOtp', async () => {
+    if (!otpChallenge || session) throw new authService.AuthOperationError('otp_required', 'Vui lòng yêu cầu mã OTP trước.');
+    await authService.resendOtp(otpChallenge.email, otpChallenge.purpose);
+  }), [runOperation, otpChallenge, session]);
+  const verifyOtp = useCallback((token: string) => runOperation('verifyOtp', async () => {
+    if (!otpChallenge || session) throw new authService.AuthOperationError('otp_required', 'Vui lòng yêu cầu mã OTP trước.');
+    const { email, purpose } = otpChallenge;
+    const userId = await authService.verifyEmailOtp(email, token, purpose);
+    if (purpose === 'signup') {
+      await authService.closeOtpSession();
+    } else {
+      recoveryUserId.current = userId;
+      setRecoveryEmail(email);
+      setPasswordRecovery('editing');
     }
-    const userId = session.user.id;
-    await authService.updatePassword(password);
-    if (mounted.current && recoveryUserId.current === userId) setPasswordRecovery('complete');
+    setOtpChallenge(null);
+    return purpose;
+  }), [runOperation, otpChallenge, session]);
+  const cancelOtp = useCallback(() => runOperation('cancelOtp', async () => {
+    await authService.closeOtpSession();
+    recoveryUserId.current = null;
+    setPasswordRecovery('none');
+    setRecoveryEmail(null);
+    setOtpChallenge(null);
+  }), [runOperation]);
+  const updatePassword = useCallback((password: string) => runOperation('updatePassword', async () => {
+    if (passwordRecovery !== 'editing' || session || !recoveryUserId.current) {
+      throw new authService.AuthOperationError('recovery_required', 'Vui lòng xác minh mã OTP khôi phục trước khi đổi mật khẩu.');
+    }
+    await authService.updatePassword(password, recoveryUserId.current);
+    // Nếu việc đóng phiên tạm lỗi, giữ trạng thái complete để chỉ thử đóng phiên lại,
+    // không gọi updateUser thêm một lần.
+    setPasswordRecovery('complete');
+    await authService.closeOtpSession();
+    recoveryUserId.current = null;
+    setPasswordRecovery('none');
+    setRecoveryEmail(null);
   }), [runOperation, passwordRecovery, session]);
   const clearError = useCallback(() => setError(null), []);
 
@@ -167,17 +188,24 @@ export function AuthProvider({ children }: PropsWithChildren) {
     isSigningUp: operation === 'signUp',
     isSigningOut: operation === 'signOut',
     isSendingPasswordReset: operation === 'requestPasswordReset',
-    isHandlingRecoveryLink: operation === 'recoveryLink',
+    isVerifyingOtp: operation === 'verifyOtp',
+    isResendingOtp: operation === 'resendOtp',
+    isCancellingOtp: operation === 'cancelOtp',
     isUpdatingPassword: operation === 'updatePassword',
     passwordRecovery,
+    recoveryEmail,
+    otpChallenge,
     error,
     signIn,
     signUp,
     signOut,
     requestPasswordReset,
+    verifyOtp,
+    resendOtp,
+    cancelOtp,
     updatePassword,
     clearError,
-  }), [session, isInitializing, operation, passwordRecovery, error, signIn, signUp, signOut, requestPasswordReset, updatePassword, clearError]);
+  }), [session, isInitializing, operation, passwordRecovery, recoveryEmail, otpChallenge, error, signIn, signUp, signOut, requestPasswordReset, verifyOtp, resendOtp, cancelOtp, updatePassword, clearError]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

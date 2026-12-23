@@ -6,12 +6,12 @@ import { handleNotificationResponse } from '../services/notification-actions';
 import { ensureNotificationSetup } from '../services/notification-setup';
 
 /**
- * Đổi deep link `breakflow://log?...` sang URL đúng với môi trường đang chạy:
- * - Development build / APK: breakflow://log?...
- * - Expo Go: exp://<máy>/--/log?... (Expo Go không mở được scheme breakflow://)
+ * Đổi deep link `littlesteps://log?...` sang URL đúng với môi trường đang chạy:
+ * - Development build / APK: littlesteps://log?...
+ * - Expo Go: exp://<máy>/--/log?... (Expo Go không mở được scheme littlesteps://)
  */
 function toAppUrl(url: string) {
-  const [path, query = ''] = url.replace(/^breakflow:\/\//, '').split('?');
+  const [path, query = ''] = url.replace(/^(?:littlesteps|breakflow):\/\//, '').split('?');
   const queryParams = Object.fromEntries(new URLSearchParams(query).entries());
   return ExpoLinking.createURL(path, { queryParams });
 }

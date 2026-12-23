@@ -1,5 +1,7 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
+  Animated,
+  Platform,
   Pressable,
   ActivityIndicator,
   StyleSheet,
@@ -7,13 +9,13 @@ import {
   StyleProp,
 } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { COLORS, RADIUS, SHADOWS, SPACING } from '../../theme';
+import { COLORS, RADIUS, SHADOWS, SPACING, useAppTheme } from '../../theme';
 import { AppText } from './AppText';
 
 export interface AppButtonProps {
   title: string;
   onPress: () => void;
-  variant?: 'primary' | 'accent' | 'outline' | 'danger' | 'success';
+  variant?: 'primary' | 'accent' | 'outline' | 'danger' | 'softDanger' | 'success';
   loading?: boolean;
   disabled?: boolean;
   icon?: LucideIcon;
@@ -39,6 +41,23 @@ export const AppButton: React.FC<AppButtonProps> = ({
 }) => {
   const lastPressTimestampRef = useRef<number>(0);
   const isDisabled = disabled || loading;
+
+  const { reduceMotion } = useAppTheme();
+  const [scale] = React.useState(() => new Animated.Value(1));
+  useEffect(() => {
+    if (reduceMotion || isDisabled) scale.setValue(1);
+    return () => scale.stopAnimation();
+  }, [scale, reduceMotion, isDisabled]);
+
+  // Chỉ thu nhỏ nội dung, giữ nguyên vùng chạm và thời điểm gọi onPress.
+  const animatePress = (pressed: boolean) => {
+    if (reduceMotion || isDisabled) return;
+    Animated.timing(scale, {
+      toValue: pressed ? 0.96 : 1,
+      duration: pressed ? 75 : 135,
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  };
 
   const handleSafePress = () => {
     if (isDisabled) return;
@@ -76,6 +95,9 @@ export const AppButton: React.FC<AppButtonProps> = ({
           border: COLORS.border,
           text: COLORS.textPrimary,
         };
+      // Dùng cho thao tác xóa nằm cạnh nút sửa hoặc bật lịch.
+      case 'softDanger':
+        return { bg: COLORS.dangerLight, border: 'transparent', text: COLORS.danger };
       case 'danger':
         return {
           bg: COLORS.danger,
@@ -97,6 +119,8 @@ export const AppButton: React.FC<AppButtonProps> = ({
 
   return (
     <Pressable
+      onPressIn={() => animatePress(true)}
+      onPressOut={() => animatePress(false)}
       onPress={handleSafePress}
       disabled={isDisabled}
       accessibilityRole="button"
@@ -112,26 +136,28 @@ export const AppButton: React.FC<AppButtonProps> = ({
         style,
       ]}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={foreground} style={styles.spinner} />
-      ) : Icon ? (
-        <Icon size={20} strokeWidth={2} color={foreground} style={styles.iconSpacing} accessible={false} />
-      ) : iconText ? (
-        <AppText variant="body" color={foreground} style={styles.iconSpacing}>
-          {iconText}
-        </AppText>
-      ) : null}
+      <Animated.View style={[styles.content, { transform: [{ scale }] }]}>
+        {loading ? (
+          <ActivityIndicator size="small" color={foreground} style={styles.spinner} />
+        ) : Icon ? (
+          <Icon size={20} strokeWidth={2} color={foreground} style={styles.iconSpacing} accessible={false} />
+        ) : iconText ? (
+          <AppText variant="body" color={foreground} style={styles.iconSpacing}>
+            {iconText}
+          </AppText>
+        ) : null}
 
-      <AppText
-        variant="body"
-        weight="bold"
-        color={foreground}
-        align="center"
-        textBreakStrategy="simple"
-        style={[styles.label, !loading && !Icon && !iconText && styles.labelFullWidth]}
-      >
-        {title}
-      </AppText>
+        <AppText
+          variant="body"
+          weight="bold"
+          color={foreground}
+          align="center"
+          textBreakStrategy="simple"
+          style={[styles.label, !loading && !Icon && !iconText && styles.labelFullWidth]}
+        >
+          {title}
+        </AppText>
+      </Animated.View>
     </Pressable>
   );
 };
@@ -144,6 +170,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  content: {
+    flexDirection: 'row',
+    flexShrink: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -9,12 +9,12 @@ import { MainTabParamList } from './navigation.types';
  * Notification Action hoặc Home Screen Widget (Chủ đề Seminar 14)
  * ============================================================================
  * Ví dụ URL Deep Link:
- * - breakflow://home
- * - breakflow://log?prefillMinutes=5&activityType=stretch
- * - breakflow://reminders?openCreateModal=true
+ * - littlesteps://home
+ * - littlesteps://log?prefillMinutes=5&activityType=stretch
+ * - littlesteps://reminders?openCreateModal=true
  */
 export const appLinkingConfig: LinkingOptions<MainTabParamList> = {
-  prefixes: [Linking.createURL('/'), 'breakflow://'],
+  prefixes: [Linking.createURL('/'), 'littlesteps://'],
   config: {
     screens: {
       HomeTab: 'home',

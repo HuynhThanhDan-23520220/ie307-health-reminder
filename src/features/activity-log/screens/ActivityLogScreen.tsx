@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Alert, Keyboard, View } from "react-native";
 import { AppText, AppButton, ScreenContainer } from "../../../components";
-import { SPACING } from "../../../theme";
+import { COLORS, RADIUS, SPACING } from "../../../theme";
 import { MainTabScreenProps } from "../../../app/navigation.types";
 import AddActivityScreen from "./AddActivityScreen";
 import EditActivityScreen from "./EditActivityScreen";
@@ -10,13 +10,92 @@ import { Activity } from "../activityRepo";
 
 export type ActivityLogScreenProps = MainTabScreenProps<"ActivityLogTab">;
 
-export default function ActivityLogScreen({ navigation, route }: ActivityLogScreenProps) {
-  const [tab, setTab] = useState<"add" | "list">("add");
-  const [editing, setEditing] = useState<Activity | null>(null);
+type Props = ActivityLogScreenProps & {
+  editingActivity?: Activity | null;
+  onEditingActivityChange?: (activity: Activity | null) => void;
+  onAddFormDirtyChange?: (dirty: boolean, discard?: () => void) => void;
+};
+
+export default function ActivityLogScreen({ navigation, route, editingActivity, onEditingActivityChange, onAddFormDirtyChange }: Props) {
   const prefillMinutes = route.params?.prefillMinutes;
+  const prefillKey = JSON.stringify([prefillMinutes, route.params?.activityType, route.params?.quickEntryId]);
+  const [tabState, setTabState] = useState<{ tab: "add" | "list"; prefillKey: string }>(
+    () => ({ tab: "add", prefillKey }),
+  );
+  // Khi mở lượt ghi nhanh mới, chọn form ngay trong lần render này.
+  if (tabState.prefillKey !== prefillKey) {
+    setTabState({
+      tab: prefillMinutes !== undefined ? "add" : tabState.tab,
+      prefillKey,
+    });
+  }
+  const tab = tabState.tab;
+  const setTab = useCallback((nextTab: "add" | "list") => {
+    setTabState({ tab: nextTab, prefillKey });
+  }, [prefillKey]);
+  const [addFormDirty, setAddFormDirty] = useState(false);
+  const [addFormVersion, setAddFormVersion] = useState(0);
+  const [internalEditing, setInternalEditing] = useState<Activity | null>(null);
+  const controlled = editingActivity !== undefined;
+  const editing = controlled ? editingActivity : internalEditing;
+  const setEditing = onEditingActivityChange ?? setInternalEditing;
+
+  const discardAddForm = useCallback((nextTab: "add" | "list" = "add") => {
+    navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined });
+    setAddFormVersion((version) => version + 1);
+    setAddFormDirty(false);
+    onAddFormDirtyChange?.(false);
+    setTab(nextTab);
+  }, [navigation, onAddFormDirtyChange, setTab]);
+
+  const handleAddFormDirtyChange = useCallback((dirty: boolean) => {
+    setAddFormDirty(dirty);
+    onAddFormDirtyChange?.(dirty, discardAddForm);
+  }, [discardAddForm, onAddFormDirtyChange]);
+
+  const showActivityList = () => {
+    if (!addFormDirty) {
+      Keyboard.dismiss();
+      setTab("list");
+      return;
+    }
+
+    Alert.alert(
+      "Bạn đang ghi vận động",
+      "Rời form sẽ bỏ nội dung chưa lưu. Bạn muốn tiếp tục không?",
+      [
+        { text: "Tiếp tục ghi", style: "cancel" },
+        { text: "Bỏ nội dung", style: "destructive", onPress: () => discardAddForm("list") },
+      ],
+    );
+  };
+
+  const showActivityEntry = () => {
+    Keyboard.dismiss();
+    setTab("add");
+  };
+
+  const openActivityForEdit = (activity: Activity) => {
+    Keyboard.dismiss();
+    setEditing(activity);
+  };
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener("focus", () => setTab("add"));
+    return unsubscribe;
+  }, [navigation, setTab]);
+
+  // Chừa đủ chỗ để nhãn dài có thể xuống dòng khi người dùng tăng cỡ chữ.
+  const tabStyle = (active: boolean) => ({
+    flex: 1,
+    paddingHorizontal: SPACING.xs,
+    borderRadius: RADIUS.md,
+    borderColor: "transparent",
+    backgroundColor: active ? COLORS.primary : "transparent",
+  });
 
   return (
-    <ScreenContainer scrollable={false}>
+    <ScreenContainer scrollable={false} contentContainerStyle={{ flex: 1, minHeight: 0 }}>
       {editing ? (
         <View style={{ flex: 1 }}>
           <AppText
@@ -33,36 +112,47 @@ export default function ActivityLogScreen({ navigation, route }: ActivityLogScre
               setEditing(null);
               setTab("list");
             }}
-            onCancel={() => setEditing(null)}
+            onCancel={() => {
+              setEditing(null);
+            }}
           />
         </View>
       ) : (
         <View style={{ flex: 1 }}>
-          <View style={{ flexDirection: "row", gap: SPACING.sm, marginBottom: SPACING.lg }}>
+          <View style={{
+            flexDirection: "row", padding: SPACING.xs, marginBottom: SPACING.md,
+            backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.xl,
+          }}>
             <AppButton
               title="Ghi vận động"
               variant={tab === "add" ? "primary" : "outline"}
-              onPress={() => setTab("add")}
-              style={{ flex: 1 }}
+              onPress={showActivityEntry}
+              style={tabStyle(tab === "add")}
             />
             <AppButton
               title="Nhật ký hôm nay"
               variant={tab === "list" ? "primary" : "outline"}
-              onPress={() => setTab("list")}
-              style={{ flex: 1 }}
+              onPress={showActivityList}
+              style={tabStyle(tab === "list")}
             />
           </View>
 
           {tab === "add" ? (
             <AddActivityScreen
               prefillMinutes={prefillMinutes}
-              onDone={(savedMinutes) => {
-                navigation.setParams({ prefillMinutes: undefined });
-                navigation.navigate("HomeTab", { lastLoggedMinutes: savedMinutes });
+              prefillKey={route.params?.quickEntryId}
+              formKey={addFormVersion}
+              prefillNote={route.params?.activityType === "stretch" ? "Vươn vai" : route.params?.activityType === "walk" ? "Đi bộ" : undefined}
+              onDirtyChange={handleAddFormDirtyChange}
+              onDone={() => {
+                setAddFormDirty(false);
+                onAddFormDirtyChange?.(false, discardAddForm);
+                navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined });
+                setTab("list");
               }}
             />
           ) : (
-            <ActivityListScreen onEdit={setEditing} />
+            <ActivityListScreen onEdit={openActivityForEdit} />
           )}
         </View>
       )}

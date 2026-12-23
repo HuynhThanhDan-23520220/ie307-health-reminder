@@ -12,7 +12,7 @@ import { handleNotificationResponse } from '../src/features/reminders/services/n
 import { supabase } from '../src/services/supabase';
 
 jest.mock('expo-linking', () => ({
-  createURL: jest.fn(() => 'breakflow://auth/reset-password'),
+  createURL: jest.fn(() => 'littlesteps://auth/reset-password'),
   getInitialURL: jest.fn(async () => null),
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
@@ -53,13 +53,17 @@ const session = {
 };
 
 /** Tạo NotificationResponse giống expo-notifications giao cho listener/task. */
-function makeResponse(actionIdentifier: string, date = 1_765_000_000_000): Notifications.NotificationResponse {
+function makeResponse(
+  actionIdentifier: string,
+  date = 1_765_000_000_000,
+  notificationId = 'rem:sched-1:5',
+): Notifications.NotificationResponse {
   return {
     actionIdentifier,
     notification: {
       date,
       request: {
-        identifier: 'rem:sched-1:5',
+        identifier: notificationId,
         content: {
           title: 'Đến giờ giải lao rồi! 🧘',
           body: 'Đứng dậy vươn vai hoặc đi bộ vài phút nhé.',
@@ -78,6 +82,24 @@ beforeEach(async () => {
     data: { session },
     error: null,
   });
+});
+
+test('hai lượt nhắc thử khác nhau đều ghi 5 phút, giao lại cùng lượt không ghi thêm', async () => {
+  const insert = jest.fn().mockResolvedValue({ error: null });
+  jest.mocked(supabase.from).mockReturnValue({
+    insert,
+  } as unknown as ReturnType<typeof supabase.from>);
+
+  const first = makeResponse(ACTION_DONE, 1_765_000_000_000, 'rem:test-first:0');
+  const second = makeResponse(ACTION_DONE, 1_765_000_010_000, 'rem:test-second:0');
+  await handleNotificationResponse(first);
+  await handleNotificationResponse(second);
+  await handleNotificationResponse(first);
+
+  expect(insert).toHaveBeenCalledTimes(2);
+  expect(insert.mock.calls[0][0].duration_minutes).toBe(5);
+  expect(insert.mock.calls[1][0].duration_minutes).toBe(5);
+  expect(insert.mock.calls[0][0].request_id).not.toBe(insert.mock.calls[1][0].request_id);
 });
 
 test('bấm Hoàn thành trên thông báo ghi 1 hoạt động 5 phút và bấm lặp với mã 23505 dùng cùng request_id', async () => {

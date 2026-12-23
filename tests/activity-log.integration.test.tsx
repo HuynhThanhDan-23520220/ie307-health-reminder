@@ -91,9 +91,11 @@ describe('ActivityListScreen — Loading, Empty, Error và Retry', () => {
     );
 
     expect(await screen.findByText('Mất kết nối mạng')).toBeOnTheScreen();
+    expect(screen.queryByText('0 lần ghi')).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Thử lại' }));
 
     expect(await screen.findByText('Đi bộ quanh sân')).toBeOnTheScreen();
+    expect(screen.getByText('1 lần ghi')).toBeOnTheScreen();
     expect(screen.getAllByText('20 phút')).toHaveLength(2);
     expect(screen.queryByText('Mất kết nối mạng')).toBeNull();
   });
