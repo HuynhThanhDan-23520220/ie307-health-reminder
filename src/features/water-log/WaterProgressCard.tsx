@@ -3,9 +3,8 @@ import Droplets from 'lucide-react-native/icons/droplets';
 import { AppButton, AppCard, AppText } from '../../components';
 import { COLORS, RADIUS, SPACING } from '../../theme';
 import { useWaterDay } from './useWaterDay';
-import { WaterForm } from './WaterForm';
 
-export function WaterProgressCard({ userId, onGoal }: { userId: string; onGoal: () => void }) {
+export function WaterProgressCard({ userId, onGoal, onOpenJournal }: { userId: string; onGoal: () => void; onOpenJournal: () => void }) {
   const { data, loading, error, reload } = useWaterDay(userId);
   const percentage = data?.target ? Math.round(data.total / data.target * 100) : null;
   return <AppCard tone="plain" style={{ gap: SPACING.sm }}>
@@ -21,6 +20,6 @@ export function WaterProgressCard({ userId, onGoal }: { userId: string; onGoal: 
         <AppText color={COLORS.textSecondary}>{percentage}% mục tiêu nước · {data.items.length} lần ghi</AppText>
       </> : <AppButton title="Đặt mục tiêu nước uống" variant="outline" onPress={onGoal}/>}
     </>}
-    <WaterForm compact onSaved={reload}/>
+    <AppButton title="Mở nhật ký nước uống" variant="outline" onPress={onOpenJournal}/>
   </AppCard>;
 }

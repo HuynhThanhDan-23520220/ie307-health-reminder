@@ -20,14 +20,14 @@ type Props = ActivityLogScreenProps & {
 
 export default function ActivityLogScreen({ navigation, route, editingActivity, onEditingActivityChange, onAddFormDirtyChange }: Props) {
   const prefillMinutes = route.params?.prefillMinutes;
-  const prefillKey = JSON.stringify([prefillMinutes, route.params?.activityType, route.params?.quickEntryId]);
+  const prefillKey = JSON.stringify([prefillMinutes, route.params?.activityType, route.params?.quickEntryId, route.params?.openWaterLog]);
   const [tabState, setTabState] = useState<{ tab: "add" | "list" | "water" | "focus"; prefillKey: string }>(
-    () => ({ tab: "add", prefillKey }),
+    () => ({ tab: route.params?.openWaterLog ? "water" : "add", prefillKey }),
   );
   // Khi mở lượt ghi nhanh mới, chọn form ngay trong lần render này.
   if (tabState.prefillKey !== prefillKey) {
     setTabState({
-      tab: prefillMinutes !== undefined ? "add" : tabState.tab,
+      tab: route.params?.openWaterLog ? "water" : prefillMinutes !== undefined ? "add" : tabState.tab,
       prefillKey,
     });
   }
@@ -83,9 +83,16 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   };
 
   useEffect(() => {
-    const unsubscribe = navigation.addListener("focus", () => setTab("add"));
+    const unsubscribe = navigation.addListener("focus", () => {
+      if (route.params?.openWaterLog) {
+        setTab("water");
+        navigation.setParams({ openWaterLog: undefined });
+      } else {
+        setTab("add");
+      }
+    });
     return unsubscribe;
-  }, [navigation, setTab]);
+  }, [navigation, route.params?.openWaterLog, setTab]);
 
   const selector = (label: string, active: boolean, onPress: () => void, compact = false) => (
     <Pressable
@@ -104,10 +111,10 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   );
   const header = (
     <View style={{ gap: SPACING.sm, marginBottom: SPACING.md }}>
-      <ScreenHeading title="Nhật ký vận động" />
+      <ScreenHeading title="Nhật ký sức khỏe" />
       <View style={{ flexDirection: "row", padding: SPACING.xs, backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.xl }}>
         {selector("Ghi vận động", tab === "add", showActivityEntry)}
-        {selector("Nhật ký hôm nay", tab !== "add", () => showActivityList())}
+        {selector("Xem nhật ký", tab !== "add", () => showActivityList())}
       </View>
       {tab !== "add" && (
         <View style={{ flexDirection: "row", gap: SPACING.xs, padding: SPACING.xs, backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.lg }}>
@@ -123,7 +130,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     <ScreenContainer scrollable={false} contentContainerStyle={{ flex: 1, minHeight: 0 }}>
       {editing ? (
         <EditActivityScreen
-          header={<View style={{ marginBottom: SPACING.md }}><ScreenHeading title="Nhật ký vận động" /><AppText variant="heading" weight="bold" accessibilityRole="header">Sửa vận động</AppText></View>}
+          header={<View style={{ marginBottom: SPACING.md }}><ScreenHeading title="Nhật ký sức khỏe" /><AppText variant="heading" weight="bold" accessibilityRole="header">Sửa vận động</AppText></View>}
           activity={editing}
           onDone={() => { setEditing(null); setTab("list"); }}
           onCancel={() => setEditing(null)}

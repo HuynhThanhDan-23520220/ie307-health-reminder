@@ -93,7 +93,10 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
         </AppCard>
       )}
       {state.status === 'ready' && <DailyProgressHeroCard summary={state.summary} />}
-      {userId && <WaterProgressCard userId={userId} onGoal={() => navigation.navigate('ProfileAuthTab')}/>}
+      {userId && <WaterProgressCard userId={userId}
+        onGoal={() => navigation.navigate('ProfileAuthTab')}
+        onOpenJournal={() => navigation.navigate('ActivityLogTab', { openWaterLog: true })}/>
+      }
       {userId && <AppButton icon={Target} title="Quản lý mục tiêu" variant="outline"
         onPress={() => navigation.navigate('ProfileAuthTab')} />}
 
