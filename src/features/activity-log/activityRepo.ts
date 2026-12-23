@@ -1,5 +1,7 @@
+import dayjs from "dayjs";
 import { supabase } from "../../services/supabase";
 import { activityTypeSchema, activitySourceSchema, type ActivityInput, type ActivityType, type ActivitySource } from "./activitySchema";
+import { dashboardDay } from "../dashboard/dashboard.metrics";
 
 export type Activity = {
   id: string;
@@ -19,6 +21,8 @@ type ActivityRow = {
   source: ActivitySource;
 };
 
+export type ActivitySummaryRow = Pick<ActivityRow, "occurred_at" | "duration_minutes">;
+
 const toModel = (r: ActivityRow): Activity => ({
   id: r.id,
   durationMinutes: r.duration_minutes,
@@ -30,28 +34,87 @@ const toModel = (r: ActivityRow): Activity => ({
 
 export const activityRepo = {
   async list(from: Date, to: Date): Promise<Activity[]> {
-    const { data, error } = await supabase
-      .from("activities")
-      .select("id, duration_minutes, occurred_at, note, activity_type, source")
-      .gte("occurred_at", from.toISOString())
-      .lt("occurred_at", to.toISOString())
-      .order("occurred_at", { ascending: false });
+    const rows: ActivityRow[] = [];
+    const pageSize = 500;
+    for (;;) {
+      const { data, error, count } = await supabase
+        .from("activities")
+        .select("id, duration_minutes, occurred_at, note, activity_type, source", { count: "exact" })
+        .gte("occurred_at", from.toISOString())
+        .lt("occurred_at", to.toISOString())
+        .order("occurred_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(rows.length, rows.length + pageSize - 1);
+      if (error) throw error;
+      if (!data?.length) break;
+      rows.push(...data);
+      if (count != null ? rows.length >= count : data.length < pageSize) break;
+    }
+    return rows.map(toModel);
+  },
+
+  /** Dữ liệu gọn cho thống kê Dashboard, không tải ghi chú/loại vận động. */
+  async listForDashboard(end: Date): Promise<ActivitySummaryRow[]> {
+    const rows: ActivitySummaryRow[] = [];
+    const pageSize = 500;
+    for (;;) {
+      const { data, error, count } = await supabase.from("activities")
+        .select("occurred_at,duration_minutes", { count: "exact" })
+        .lt("occurred_at", end.toISOString())
+        .order("occurred_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(rows.length, rows.length + pageSize - 1);
+      if (error) throw error;
+      if (!data?.length) break;
+      rows.push(...data);
+      if (count != null ? rows.length >= count : data.length < pageSize) break;
+    }
+    return rows;
+  },
+
+  /** Lịch sử một ngày theo múi giờ tài khoản; offset âm là ngày trước. */
+  async listDay(userId: string, offset = 0) {
+    const { data: profile, error } = await supabase.from("profiles")
+      .select("time_zone").eq("user_id", userId).maybeSingle();
     if (error) throw error;
-    return (data ?? []).map(toModel);
+    const day = dashboardDay(profile?.time_zone);
+    const selected = day.today.add(offset, "day");
+    const dateKey = selected.format("YYYY-MM-DD");
+    const nextDateKey = selected.add(1, "day").format("YYYY-MM-DD");
+    // Nửa đêm theo múi giờ hồ sơ rồi chuyển sang UTC, kể cả khi ngày có đổi DST.
+    const start = day.zone
+      ? dayjs.tz(`${dateKey} 00:00:00`, day.zone).toDate()
+      : selected.startOf("day").toDate();
+    const end = day.zone
+      ? dayjs.tz(`${nextDateKey} 00:00:00`, day.zone).toDate()
+      : selected.add(1, "day").startOf("day").toDate();
+    return { items: await activityRepo.list(start, end), dateKey, zone: day.zone };
   },
 
   // requestId giữ nguyên khi thử lại để không bị lưu trùng
   async create(input: ActivityInput, requestId: string, source: ActivitySource = "manual"): Promise<void> {
-    const { error } = await supabase.from("activities").insert({
+    const payload = {
       request_id: requestId,
       duration_minutes: input.durationMinutes,
       occurred_at: input.occurredAt.toISOString(),
       note: input.note || null,
       activity_type: activityTypeSchema.parse(input.activityType ?? "other"),
       source: activitySourceSchema.parse(source),
-    });
-    // 23505 = trùng request_id: lần trước đã lưu được rồi
-    if (error && error.code !== "23505") throw error;
+    };
+    const { error } = await supabase.from("activities").insert(payload);
+    if (!error) return;
+    if (error.code !== "23505") throw error;
+    // Chỉ xác nhận retry thành công nếu request_id trùng và dữ liệu cũng trùng.
+    const existing = await supabase.from("activities")
+      .select("duration_minutes,occurred_at,note,activity_type,source")
+      .eq("request_id", requestId).maybeSingle();
+    if (existing.error) throw existing.error;
+    const row = existing.data;
+    if (!row || row.duration_minutes !== payload.duration_minutes ||
+      new Date(row.occurred_at).getTime() !== input.occurredAt.getTime() ||
+      (row.note ?? null) !== payload.note || row.activity_type !== payload.activity_type || row.source !== payload.source) {
+      throw new Error("Mã yêu cầu đã được dùng cho bản ghi vận động khác. Hãy kiểm tra nhật ký.");
+    }
   },
 
   async update(id: string, input: ActivityInput): Promise<void> {

@@ -10,29 +10,48 @@ import { Meadow } from "../../../components/common/Meadow";
 import { activityRepo, Activity } from "../activityRepo";
 import { ACTIVITY_TYPE_LABELS, ACTIVITY_SOURCE_LABELS } from "../activitySchema";
 import { formatTime, formatMinutes } from "../../../utils/format";
+import { useAuth } from "../../auth/hooks/useAuth";
 
 export default function ActivityListScreen({ header, onEdit }: { header?: ReactNode; onEdit?: (a: Activity) => void }) {
   const { responsive } = useAppTheme();
+  const { user } = useAuth();
   const [items, setItems] = useState<Activity[]>([]);
+  const [dateKey, setDateKey] = useState("");
+  const [dayOffset, setDayOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
-    void activityRepo.list(start, end)
-      .then(setItems)
-      .catch((e) => setError(e?.message ?? "Không tải được dữ liệu."))
+    if (!user?.id) {
+      setLoading(false);
+      setError("Đăng nhập để xem nhật ký vận động.");
+      return;
+    }
+    let active = true;
+    void activityRepo.listDay(user.id, dayOffset)
+      .then(({ items: dayItems, dateKey: selectedDate }) => {
+        if (!active) return;
+        setItems(dayItems);
+        setDateKey(selectedDate);
+      })
+      .catch((e) => { if (active) setError(e?.message ?? "Không tải được dữ liệu."); })
       .finally(() => {
-        setLoading(false);
-        setRefreshing(false);
+        if (active) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       });
-  }, []);
+    return () => { active = false; };
+  }, [dayOffset, user?.id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    setLoading(true);
+    setItems([]);
+    setDateKey("");
+    setError(null);
+    return load();
+  }, [load]);
 
   const reload = (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -88,7 +107,7 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
               </View>
               <View style={{ flex: 1, gap: SPACING.xs, marginBottom: SPACING.lg }}>
                 <AppText variant="bodySmall" weight="600" color={COLORS.emerald}>
-                  Vận động hôm nay
+                  {dayOffset === 0 ? "Vận động hôm nay" : "Vận động trong ngày"}
                 </AppText>
                 <AppText variant="heading" weight="bold" color={COLORS.primary}>
                   {formatMinutes(total)}
@@ -104,6 +123,16 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
               />
             </AppCard>
           )}
+          <View style={{ gap: SPACING.sm, marginTop: SPACING.sm }}>
+            <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>
+              {dateKey ? `Ngày đang xem: ${dateKey.slice(8, 10)}/${dateKey.slice(5, 7)}/${dateKey.slice(0, 4)}` : "Lịch sử theo ngày"}
+            </AppText>
+            <View style={{ flexDirection: "row", gap: SPACING.sm }}>
+              <AppButton title="Ngày trước" variant="outline" onPress={() => setDayOffset(value => value - 1)} style={{ flex: 1 }} />
+              <AppButton title="Ngày sau" variant="outline" disabled={dayOffset >= 0} onPress={() => setDayOffset(value => Math.min(0, value + 1))} style={{ flex: 1 }} />
+              <AppButton title="Hôm nay" variant="outline" disabled={dayOffset === 0} onPress={() => setDayOffset(0)} style={{ flex: 1 }} />
+            </View>
+          </View>
           {error && (
             <AppCard backgroundColor={COLORS.dangerLight} borderColor={COLORS.danger} style={{ gap: SPACING.sm }}>
               <AppText color={COLORS.danger} weight="600">{error}</AppText>
@@ -115,7 +144,7 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
       ListEmptyComponent={
         !error ? (
           <AppText color={COLORS.textSecondary} align="center" style={{ padding: SPACING.xxl }}>
-            Hôm nay bạn chưa ghi vận động nào.{"\n"}Sang tab Ghi vận động để thêm nhé!
+            {dayOffset === 0 ? "Hôm nay bạn chưa ghi vận động nào." : "Ngày này chưa có bản ghi vận động."}{"\n"}Sang tab Ghi vận động để thêm nhé!
           </AppText>
         ) : undefined
       }
