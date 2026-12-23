@@ -22,6 +22,7 @@ export const appLinkingConfig: LinkingOptions<MainTabParamList> = {
         path: 'log',
         parse: {
           prefillMinutes: (val: string) => Number(val) || 5,
+          openWaterLog: (val: string) => val === 'true',
         },
       },
       RemindersTab: {

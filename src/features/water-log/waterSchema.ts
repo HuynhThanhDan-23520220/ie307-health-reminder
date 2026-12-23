@@ -7,7 +7,7 @@ export const waterSchema = z.object({
   occurredAt: z.date().refine(date => date.getTime() <= Date.now() + 60_000, 'Không được chọn thời điểm trong tương lai.'),
 });
 export type WaterInput = z.infer<typeof waterSchema>;
-export const WATER_PRESETS = [150, 250, 500] as const;
+export const WATER_PRESETS = [100, 200, 300] as const;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export function toWaterDateFields(date: Date) {

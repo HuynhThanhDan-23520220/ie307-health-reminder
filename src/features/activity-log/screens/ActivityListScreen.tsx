@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from "react";
-import { View, FlatList, ActivityIndicator, Alert, Image } from "react-native";
+import { View, FlatList, ActivityIndicator, Alert, Image, Pressable } from "react-native";
 import { AppCard, AppText, AppButton } from "../../../components";
 import Clock from "lucide-react-native/icons/clock";
 import Pencil from "lucide-react-native/icons/pencil";
 import Trash2 from "lucide-react-native/icons/trash-2";
 import { COLORS, RADIUS, SPACING, useAppTheme } from "../../../theme";
 import { Meadow } from "../../../components/common/Meadow";
-import { activityRepo, Activity } from "../activityRepo";
-import { ACTIVITY_TYPE_LABELS, ACTIVITY_SOURCE_LABELS } from "../activitySchema";
+import { activityRepo, Activity, ActivityHistoryPeriod } from "../activityRepo";
+import { ACTIVITY_TYPE_LABELS, ACTIVITY_SOURCE_LABELS, ActivityType, activityTypeSchema } from "../activitySchema";
 import { formatTime, formatMinutes } from "../../../utils/format";
 import { useAuth } from "../../auth/hooks/useAuth";
 
@@ -16,8 +16,10 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
   const { responsive } = useAppTheme();
   const { user } = useAuth();
   const [items, setItems] = useState<Activity[]>([]);
-  const [dateKey, setDateKey] = useState("");
-  const [dayOffset, setDayOffset] = useState(0);
+  const [period, setPeriod] = useState<ActivityHistoryPeriod>("day");
+  const [periodOffset, setPeriodOffset] = useState(0);
+  const [periodLabel, setPeriodLabel] = useState("");
+  const [typeFilter, setTypeFilter] = useState<ActivityType | "all">("all");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,11 +31,11 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
       return;
     }
     let active = true;
-    void activityRepo.listDay(user.id, dayOffset)
-      .then(({ items: dayItems, dateKey: selectedDate }) => {
+    void activityRepo.listPeriod(user.id, period, periodOffset)
+      .then(({ items: dayItems, label }) => {
         if (!active) return;
         setItems(dayItems);
-        setDateKey(selectedDate);
+        setPeriodLabel(label);
       })
       .catch((e) => { if (active) setError(e?.message ?? "Không tải được dữ liệu."); })
       .finally(() => {
@@ -43,12 +45,12 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
         }
       });
     return () => { active = false; };
-  }, [dayOffset, user?.id]);
+  }, [period, periodOffset, user?.id]);
 
   useEffect(() => {
     setLoading(true);
     setItems([]);
-    setDateKey("");
+    setPeriodLabel("");
     setError(null);
     return load();
   }, [load]);
@@ -58,6 +60,13 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
     else setLoading(true);
     setError(null);
     load();
+  };
+
+  const visibleItems = typeFilter === "all" ? items : items.filter(item => item.activityType === typeFilter);
+  const total = visibleItems.reduce((sum, item) => sum + item.durationMinutes, 0);
+  const changePeriod = (next: ActivityHistoryPeriod) => {
+    setPeriod(next);
+    setPeriodOffset(0);
   };
 
   const confirmRemove = (a: Activity) => {
@@ -82,14 +91,12 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
     );
   }
 
-  const total = items.reduce((s, i) => s + i.durationMinutes, 0);
-
   return (
     <FlatList
       style={{ flex: 1 }}
       contentContainerStyle={{ paddingBottom: SPACING.xxxl }}
       showsVerticalScrollIndicator={false}
-      data={items}
+      data={visibleItems}
       keyExtractor={(i) => i.id}
       onRefresh={() => reload(true)}
       refreshing={refreshing}
@@ -107,13 +114,13 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
               </View>
               <View style={{ flex: 1, gap: SPACING.xs, marginBottom: SPACING.lg }}>
                 <AppText variant="bodySmall" weight="600" color={COLORS.emerald}>
-                  {dayOffset === 0 ? "Vận động hôm nay" : "Vận động trong ngày"}
+                  {period === "day" && periodOffset === 0 ? "Vận động hôm nay" : `Vận động · ${periodLabel}`}
                 </AppText>
                 <AppText variant="heading" weight="bold" color={COLORS.primary}>
                   {formatMinutes(total)}
                 </AppText>
                 <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>
-                  {items.length} lần ghi
+                  {visibleItems.length} lần ghi
                 </AppText>
               </View>
               <Image
@@ -125,12 +132,26 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
           )}
           <View style={{ gap: SPACING.sm, marginTop: SPACING.sm }}>
             <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>
-              {dateKey ? `Ngày đang xem: ${dateKey.slice(8, 10)}/${dateKey.slice(5, 7)}/${dateKey.slice(0, 4)}` : "Lịch sử theo ngày"}
+              {period === "day" ? "Lọc theo ngày" : period === "week" ? "Lọc theo tuần" : "Lọc theo tháng"}
+            </AppText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING.xs }}>
+              {(["day", "week", "month"] as const).map(value => <AppButton key={value}
+                title={value === "day" ? "Ngày" : value === "week" ? "Tuần" : "Tháng"}
+                variant={period === value ? "primary" : "outline"} onPress={() => changePeriod(value)} />)}
+            </View>
+            <AppText variant="bodySmall" color={COLORS.textSecondary}>
+              {periodLabel ? (period === "day" ? `Ngày ${periodLabel.slice(8, 10)}/${periodLabel.slice(5, 7)}/${periodLabel.slice(0, 4)}` : periodLabel) : ""}
             </AppText>
             <View style={{ flexDirection: "row", gap: SPACING.sm }}>
-              <AppButton title="Ngày trước" variant="outline" onPress={() => setDayOffset(value => value - 1)} style={{ flex: 1 }} />
-              <AppButton title="Ngày sau" variant="outline" disabled={dayOffset >= 0} onPress={() => setDayOffset(value => Math.min(0, value + 1))} style={{ flex: 1 }} />
-              <AppButton title="Hôm nay" variant="outline" disabled={dayOffset === 0} onPress={() => setDayOffset(0)} style={{ flex: 1 }} />
+              <AppButton title="Trước" variant="outline" onPress={() => setPeriodOffset(value => value - 1)} style={{ flex: 1 }} />
+              <AppButton title="Sau" variant="outline" disabled={periodOffset >= 0} onPress={() => setPeriodOffset(value => Math.min(0, value + 1))} style={{ flex: 1 }} />
+              <AppButton title="Hiện tại" variant="outline" disabled={periodOffset === 0} onPress={() => setPeriodOffset(0)} style={{ flex: 1 }} />
+            </View>
+            <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>Loại vận động</AppText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING.xs }}>
+              <HistoryFilter label="Tất cả" active={typeFilter === "all"} onPress={() => setTypeFilter("all")} />
+              {activityTypeSchema.options.map(value => <HistoryFilter key={value} label={ACTIVITY_TYPE_LABELS[value]}
+                active={typeFilter === value} onPress={() => setTypeFilter(value)} />)}
             </View>
           </View>
           {error && (
@@ -144,7 +165,7 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
       ListEmptyComponent={
         !error ? (
           <AppText color={COLORS.textSecondary} align="center" style={{ padding: SPACING.xxl }}>
-            {dayOffset === 0 ? "Hôm nay bạn chưa ghi vận động nào." : "Ngày này chưa có bản ghi vận động."}{"\n"}Sang tab Ghi vận động để thêm nhé!
+            {typeFilter !== "all" && items.length > 0 ? "Không có bản ghi thuộc loại này." : period === "day" && periodOffset === 0 ? "Hôm nay bạn chưa ghi vận động nào." : "Khoảng thời gian này chưa có bản ghi vận động."}{"\n"}Sang tab Ghi vận động để thêm nhé!
           </AppText>
         ) : undefined
       }
@@ -197,4 +218,13 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
       )}
     />
   );
+}
+
+function HistoryFilter({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress}
+    style={{ minHeight: 40, justifyContent: "center", borderRadius: RADIUS.full, paddingHorizontal: SPACING.md,
+      borderWidth: 1, borderColor: active ? COLORS.primary : COLORS.divider,
+      backgroundColor: active ? COLORS.primaryLight : COLORS.surface }}>
+    <AppText variant="bodySmall" weight="600" color={active ? COLORS.primary : COLORS.textPrimary}>{label}</AppText>
+  </Pressable>;
 }

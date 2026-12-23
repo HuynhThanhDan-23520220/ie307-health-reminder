@@ -103,7 +103,7 @@ export function applySchedule(schedule: ReminderSchedule) {
 /** Danh sách thông báo WEEKLY cần có trên máy cho 1 lịch đang bật. */
 type WeeklyRequest = Notifications.NotificationRequestInput & { identifier: string };
 function weeklyRequests(schedule: ReminderSchedule): WeeklyRequest[] {
-  if (!schedule.enabled) return [];
+  if (!schedule.enabled || (schedule.reminder_type === 'water' && schedule.schedule_type === 'interval')) return [];
   return schedule.days_of_week.flatMap((isoDay) => dailyReminderMinutes(schedule.local_time, schedule).map((m): WeeklyRequest => ({
     // Đặt lại với cùng identifier sẽ THAY THẾ lịch cũ, không tạo bản trùng.
     identifier: reminderNotificationId(schedule.id, isoDay) + (schedule.schedule_type === 'interval' ? `:${m}` : ''),
@@ -122,6 +122,10 @@ async function applyScheduleNow(schedule: ReminderSchedule) {
   assertWeeklyCapacity([schedule]);
   await cancelScheduleNow(schedule.id);
   if (!schedule.enabled) return;
+  if (schedule.reminder_type === 'water' && schedule.schedule_type === 'interval') {
+    await applyWaterIntervalWindow(schedule);
+    return;
+  }
   const requests = weeklyRequests(schedule);
   const pending = await Notifications.getAllScheduledNotificationsAsync();
   if (pending.filter(n => n.identifier.startsWith('rem:')).length + requests.length > MAX_WEEKLY_REMINDERS) throw new Error('Vượt giới hạn mốc nhắc đang chờ trên máy.');
@@ -131,6 +135,36 @@ async function applyScheduleNow(schedule: ReminderSchedule) {
     await cancelScheduleNow(schedule.id);
     throw error;
   }
+}
+
+/** Giữ các lần nhắc nước tiếp theo trong giới hạn hàng đợi local notification của thiết bị. */
+async function applyWaterIntervalWindow(schedule: ReminderSchedule) {
+  const pending = await Notifications.getAllScheduledNotificationsAsync();
+  const queued = pending.filter(notification => notification.identifier.startsWith('rem:')).length;
+  const capacity = Math.max(0, MAX_WEEKLY_REMINDERS - queued);
+  if (capacity === 0) throw new Error('Hết chỗ cho lịch thông báo đang chờ. Hãy giảm lịch nhắc khác rồi thử lại.');
+
+  const minutes = dailyReminderMinutes(schedule.local_time, schedule);
+  const now = new Date();
+  const upcoming: Date[] = [];
+  for (let dayOffset = 0; dayOffset < 14 && upcoming.length < capacity; dayOffset++) {
+    const date = new Date(now);
+    date.setDate(date.getDate() + dayOffset);
+    const isoDay = date.getDay() === 0 ? 7 : date.getDay();
+    if (!schedule.days_of_week.includes(isoDay)) continue;
+    for (const minute of minutes) {
+      const occurrence = new Date(date);
+      occurrence.setHours(Math.floor(minute / 60), minute % 60, 0, 0);
+      if (occurrence.getTime() > now.getTime()) upcoming.push(occurrence);
+      if (upcoming.length >= capacity) break;
+    }
+  }
+  if (!upcoming.length) throw new Error('Không tìm thấy thời điểm nhắc tiếp theo trong lịch đã chọn.');
+  await Promise.all(upcoming.map(occurrence => Notifications.scheduleNotificationAsync({
+    identifier: `rem:${schedule.id}:at:${occurrence.getTime()}`,
+    content: buildReminderContent(schedule),
+    trigger: { type: SchedulableTriggerInputTypes.DATE, date: occurrence, ...reminderChannelOptions() },
+  })));
 }
 
 /** Lời nhắc thử không có trong database nên đồng bộ phải bỏ qua. */
@@ -163,6 +197,12 @@ export function syncAllSchedules(schedules: ReminderSchedule[], marker: SyncMark
     for (const request of wanted) {
       if (marker.epoch !== logoutEpoch) return 'logged-out';
       await Notifications.scheduleNotificationAsync(request);
+    }
+    for (const schedule of schedules) {
+      if (marker.epoch !== logoutEpoch) return 'logged-out';
+      if (schedule.enabled && schedule.reminder_type === 'water' && schedule.schedule_type === 'interval') {
+        await applyWaterIntervalWindow(schedule);
+      }
     }
     return 'done';
   });

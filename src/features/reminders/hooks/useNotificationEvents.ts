@@ -24,16 +24,10 @@ async function openFromResponse(response: Notifications.NotificationResponse) {
   if (url) await ExpoLinking.openURL(toAppUrl(url));
 }
 
-/**
- * Gắn 1 lần ở cấp cao nhất (trong AppNavigator).
- * - Xin quyền, tạo channel/category.
- * - Đồng bộ lịch nhắc từ Supabase khi đăng nhập/mở app và mỗi lần quay lại app.
- * - Mở đúng màn hình khi người dùng chạm vào thông báo (kể cả khi app đang tắt hẳn).
- */
+/** Gắn 1 lần ở cấp cao nhất, đồng bộ lịch từ server và mở đúng màn khi chạm thông báo. */
 export function useNotificationEvents() {
   useEffect(() => {
-    if (Platform.OS === 'web') return undefined; // expo-notifications không hỗ trợ lịch nhắc trên web
-    // AppNavigator chỉ hiện sau khi đăng nhập và tạo mới theo từng tài khoản → chạy ở đây là đúng lúc.
+    if (Platform.OS === 'web') return undefined;
     const autoSync = createAutoSync();
     let ready = false;
     let active = true;
@@ -42,26 +36,29 @@ export function useNotificationEvents() {
       ready = true;
       void autoSync();
     }).catch(error => {
-      console.warn("Không khởi tạo được thông báo trên thiết bị:", error instanceof Error ? error.message : String(error));
+      console.warn('Không khởi tạo được thông báo trên thiết bị:', error instanceof Error ? error.message : String(error));
     });
 
-    const appState = AppState.addEventListener('change', (state) => {
+    const appState = AppState.addEventListener('change', state => {
       if (state === 'active' && ready) void autoSync();
     });
+    const received = Notifications.addNotificationReceivedListener(({ request }) => {
+      if (request.content.data?.reminderType === 'water' && ready) void autoSync();
+    });
 
-    // App bị tắt hẳn → người dùng chạm thông báo → app mở lên.
     const initial = Notifications.getLastNotificationResponse();
     if (initial) {
-      void openFromResponse(initial).catch(error => console.warn("Không mở được thông báo:", error));
+      void openFromResponse(initial).catch(error => console.warn('Không mở được thông báo:', error));
       Notifications.clearLastNotificationResponse();
     }
-
-    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      void openFromResponse(response).catch(error => console.warn("Không mở được thông báo:", error));
+    const subscription = Notifications.addNotificationResponseReceivedListener(response => {
+      void openFromResponse(response).catch(error => console.warn('Không mở được thông báo:', error));
     });
+
     return () => {
       active = false;
       appState.remove();
+      received.remove();
       subscription.remove();
     };
   }, []);

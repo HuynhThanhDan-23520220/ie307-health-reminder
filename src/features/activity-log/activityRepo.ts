@@ -22,6 +22,7 @@ type ActivityRow = {
 };
 
 export type ActivitySummaryRow = Pick<ActivityRow, "occurred_at" | "duration_minutes">;
+export type ActivityHistoryPeriod = "day" | "week" | "month";
 
 const toModel = (r: ActivityRow): Activity => ({
   id: r.id,
@@ -74,21 +75,34 @@ export const activityRepo = {
 
   /** Lịch sử một ngày theo múi giờ tài khoản; offset âm là ngày trước. */
   async listDay(userId: string, offset = 0) {
+    return activityRepo.listPeriod(userId, "day", offset);
+  },
+
+  /** Lịch sử theo ngày/tuần/tháng trong múi giờ tài khoản. */
+  async listPeriod(userId: string, period: ActivityHistoryPeriod, offset = 0) {
     const { data: profile, error } = await supabase.from("profiles")
       .select("time_zone").eq("user_id", userId).maybeSingle();
     if (error) throw error;
     const day = dashboardDay(profile?.time_zone);
-    const selected = day.today.add(offset, "day");
-    const dateKey = selected.format("YYYY-MM-DD");
-    const nextDateKey = selected.add(1, "day").format("YYYY-MM-DD");
+    const selected = period === "day"
+      ? day.today.add(offset, "day")
+      : period === "week"
+        ? day.today.subtract((day.today.day() + 6) % 7, "day").add(offset, "week")
+        : day.today.startOf("month").add(offset, "month");
+    const startKey = selected.format("YYYY-MM-DD");
+    const nextDateKey = (period === "day" ? selected.add(1, "day")
+      : period === "week" ? selected.add(1, "week") : selected.add(1, "month")).format("YYYY-MM-DD");
     // Nửa đêm theo múi giờ hồ sơ rồi chuyển sang UTC, kể cả khi ngày có đổi DST.
     const start = day.zone
-      ? dayjs.tz(`${dateKey} 00:00:00`, day.zone).toDate()
+      ? dayjs.tz(`${startKey} 00:00:00`, day.zone).toDate()
       : selected.startOf("day").toDate();
     const end = day.zone
       ? dayjs.tz(`${nextDateKey} 00:00:00`, day.zone).toDate()
-      : selected.add(1, "day").startOf("day").toDate();
-    return { items: await activityRepo.list(start, end), dateKey, zone: day.zone };
+      : selected.add(1, period).startOf("day").toDate();
+    const label = period === "day" ? startKey
+      : period === "week" ? `${startKey} – ${selected.add(6, "day").format("YYYY-MM-DD")}`
+        : selected.format("MM/YYYY");
+    return { items: await activityRepo.list(start, end), label, zone: day.zone };
   },
 
   // requestId giữ nguyên khi thử lại để không bị lưu trùng

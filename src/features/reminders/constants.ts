@@ -8,7 +8,7 @@ export const REMINDER_CHANNEL_NAME = 'Nhắc vận động giữa giờ';
 /** Category chứa 2 nút hành động. Dùng chung cho Android và iOS, phải trùng giữa setup và lúc tạo thông báo. */
 export const REMINDER_CATEGORY_ID = 'breakflow-reminder';
 export const WATER_REMINDER_CATEGORY_ID = 'breakflow-water-reminder';
-export const WATER_DEEP_LINK = 'littlesteps://home';
+export const WATER_DEEP_LINK = 'littlesteps://log?openWaterLog=true';
 
 /** ID của 2 nút (actionIdentifier trong NotificationResponse). */
 export const ACTION_DONE = 'done';

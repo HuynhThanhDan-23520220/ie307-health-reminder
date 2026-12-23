@@ -50,6 +50,8 @@ export function dailyReminderMinutes(time: string, options: Partial<ReminderOpti
 }
 
 export function weeklyCount(schedule: { local_time: string; days_of_week: number[]; enabled?: boolean } & Partial<ReminderOptions>) {
+  // Nhắc nước theo khoảng dùng hàng đợi rolling, không cố đặt toàn bộ tuần cùng lúc.
+  if (schedule.reminder_type === 'water' && schedule.schedule_type === 'interval') return 0;
   return schedule.enabled === false ? 0 : dailyReminderMinutes(schedule.local_time, schedule).length * schedule.days_of_week.length;
 }
 

@@ -48,3 +48,12 @@ export async function saveGoals(userId: string, values: GoalsFormValues, existin
   if (!goal) throw new Error('Không nhận được mục tiêu vừa lưu.');
   return goal;
 }
+
+/** Cập nhật riêng mục tiêu nước mà vẫn giữ nguyên mục tiêu vận động hiện có. */
+export async function saveWaterTarget(userId: string, targetMl: number | null): Promise<Goal> {
+  const current = await readGoals(userId);
+  return saveGoals(userId, {
+    daily_target_minutes: current?.daily_target_minutes?.toString() ?? '',
+    daily_water_target_ml: targetMl?.toString() ?? '',
+  }, current !== null);
+}

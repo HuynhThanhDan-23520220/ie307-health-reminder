@@ -114,12 +114,12 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
       <ScreenHeading title="Nhật ký sức khỏe" />
       <View style={{ flexDirection: "row", padding: SPACING.xs, backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.xl }}>
         {selector("Ghi vận động", tab === "add", showActivityEntry)}
-        {selector("Xem nhật ký", tab !== "add", () => showActivityList())}
+        {selector("Ghi nước", tab === "water", () => showActivityList("water"))}
+        {selector("Xem nhật ký", tab === "list" || tab === "focus", () => showActivityList())}
       </View>
-      {tab !== "add" && (
+      {(tab === "list" || tab === "focus") && (
         <View style={{ flexDirection: "row", gap: SPACING.xs, padding: SPACING.xs, backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.lg }}>
           {selector("Vận động", tab === "list", () => showActivityList("list"), true)}
-          {selector("Nước uống", tab === "water", () => showActivityList("water"), true)}
           {selector("Tập trung", tab === "focus", () => showActivityList("focus"), true)}
         </View>
       )}
