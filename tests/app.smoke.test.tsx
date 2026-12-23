@@ -447,10 +447,11 @@ test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng b
     enabled: true,
   };
   let serverRow = { ...createdRow };
+  const listQuery = jest.fn().mockResolvedValue({ data: [], error: null });
 
   jest.mocked(supabase.from).mockReturnValue({
     select: jest.fn(() => ({
-      order: jest.fn().mockResolvedValue({ data: [], error: null }),
+      order: listQuery,
     })),
     insert: jest.fn(() => ({
       select: jest.fn().mockResolvedValue({ data: [createdRow], error: null }),
@@ -483,7 +484,10 @@ test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng b
 
   await fireEvent.press(await screen.findByRole('button', { name: 'Đặt lịch nhắc' }));
   expect(await screen.findByText('Tạo lịch nhắc mới')).toBeOnTheScreen();
-  expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
+  // Đồng bộ chỉ hủy đúng lịch cũ, không xóa sạch (giữ lượt hoãn và thông báo phiên tập trung).
+  expect(Notifications.cancelAllScheduledNotificationsAsync).not.toHaveBeenCalled();
+  const listCalls = listQuery.mock.calls.length;
+  expect(listCalls).toBeGreaterThan(0);
 
   await fireEvent.press(screen.getByRole('button', { name: 'Nhắc thử sau 10 giây' }));
   expect(await screen.findByText('Sẽ nhắc thử sau 10 giây, hãy ra màn hình chính.')).toBeOnTheScreen();
@@ -493,7 +497,7 @@ test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng b
   // Chuyển sang Trang chủ rồi quay lại Lịch nhắc: không đồng bộ lại toàn bộ lịch
   await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
   await fireEvent.press(screen.getByRole('button', { name: /^Lịch nhắc, tab/ }));
-  expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
+  expect(listQuery).toHaveBeenCalledTimes(listCalls);
 
   await fireEvent.press(screen.getByRole('button', { name: 'Chọn giờ nhắc' }));
   await fireEvent.press(screen.getByRole('button', { name: '10 giờ' }));

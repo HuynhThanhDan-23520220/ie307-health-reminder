@@ -57,8 +57,31 @@ export function buildReminderContent(
   };
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * Hàng đợi: đồng bộ tự động, bật/tắt/sửa lịch và đăng xuất có thể xảy ra gần như cùng lúc.
+ * Cho chạy lần lượt để việc này không ghi đè kết quả của việc kia.
+ * ---------------------------------------------------------------------------------------------- */
+let queue: Promise<unknown> = Promise.resolve();
+function enqueue<T>(job: () => Promise<T>): Promise<T> {
+  const result = queue.then(job, job);
+  queue = result.catch(() => undefined);
+  return result;
+}
+
+/** Tăng mỗi khi lịch trên máy bị thay đổi bởi thao tác của người dùng → danh sách tải trước đó đã cũ. */
+let localRevision = 0;
+/** Tăng khi đăng xuất → lần đồng bộ đang chạy dở phải dừng, không đặt lại lịch của tài khoản cũ. */
+let logoutEpoch = 0;
+export const getSyncMarker = () => ({ revision: localRevision, epoch: logoutEpoch });
+export type SyncMarker = ReturnType<typeof getSyncMarker>;
+
 /** Hủy mọi thông báo (đã đặt + đang hiển thị) thuộc 1 schedule. */
-export async function cancelSchedule(scheduleId: string) {
+export function cancelSchedule(scheduleId: string) {
+  localRevision += 1;
+  return enqueue(() => cancelScheduleNow(scheduleId));
+}
+
+async function cancelScheduleNow(scheduleId: string) {
   const ids = [1, 2, 3, 4, 5, 6, 7].map((d) => reminderNotificationId(scheduleId, d));
   ids.push(snoozeNotificationId(scheduleId));
   const [scheduled, presented] = await Promise.all([Notifications.getAllScheduledNotificationsAsync(), Notifications.getPresentedNotificationsAsync()]);
@@ -72,47 +95,86 @@ export async function cancelSchedule(scheduleId: string) {
  * Mỗi ngày đã chọn và mỗi mốc hợp lệ tạo 1 trigger WEEKLY (hệ điều hành tự lặp).
  * Luôn HỦY LỊCH CŨ TRƯỚC (tình huống kiểm thử số 3: đổi lịch nhắc).
  */
-export async function applySchedule(schedule: ReminderSchedule) {
+export function applySchedule(schedule: ReminderSchedule) {
+  localRevision += 1;
+  return enqueue(() => applyScheduleNow(schedule));
+}
+
+/** Danh sách thông báo WEEKLY cần có trên máy cho 1 lịch đang bật. */
+type WeeklyRequest = Notifications.NotificationRequestInput & { identifier: string };
+function weeklyRequests(schedule: ReminderSchedule): WeeklyRequest[] {
+  if (!schedule.enabled) return [];
+  return schedule.days_of_week.flatMap((isoDay) => dailyReminderMinutes(schedule.local_time, schedule).map((m): WeeklyRequest => ({
+    // Đặt lại với cùng identifier sẽ THAY THẾ lịch cũ, không tạo bản trùng.
+    identifier: reminderNotificationId(schedule.id, isoDay) + (schedule.schedule_type === 'interval' ? `:${m}` : ''),
+    content: buildReminderContent(schedule),
+    trigger: {
+      type: SchedulableTriggerInputTypes.WEEKLY,
+      weekday: toExpoWeekday(isoDay),
+      hour: Math.floor(m / 60),
+      minute: m % 60,
+      ...reminderChannelOptions(),
+    },
+  })));
+}
+
+async function applyScheduleNow(schedule: ReminderSchedule) {
   assertWeeklyCapacity([schedule]);
-  await cancelSchedule(schedule.id);
+  await cancelScheduleNow(schedule.id);
   if (!schedule.enabled) return;
-  const minutes = dailyReminderMinutes(schedule.local_time, schedule);
+  const requests = weeklyRequests(schedule);
   const pending = await Notifications.getAllScheduledNotificationsAsync();
-  if (pending.filter(n => n.identifier.startsWith('rem:')).length + minutes.length * schedule.days_of_week.length > MAX_WEEKLY_REMINDERS) throw new Error('Vượt giới hạn mốc nhắc đang chờ trên máy.');
+  if (pending.filter(n => n.identifier.startsWith('rem:')).length + requests.length > MAX_WEEKLY_REMINDERS) throw new Error('Vượt giới hạn mốc nhắc đang chờ trên máy.');
   try {
-    for (const isoDay of schedule.days_of_week) for (const m of minutes) {
-      const hour = Math.floor(m / 60);
-      const minute = m % 60;
-      await Notifications.scheduleNotificationAsync({
-        // Đặt lại với cùng identifier sẽ THAY THẾ lịch cũ, không tạo bản trùng.
-        identifier: reminderNotificationId(schedule.id, isoDay) + (schedule.schedule_type === 'interval' ? `:${m}` : ''),
-        content: buildReminderContent(schedule),
-        trigger: {
-          type: SchedulableTriggerInputTypes.WEEKLY,
-          weekday: toExpoWeekday(isoDay),
-          hour,
-          minute,
-          ...reminderChannelOptions(),
-        },
-      });
-    }
+    for (const request of requests) await Notifications.scheduleNotificationAsync(request);
   } catch (error) {
-    await cancelSchedule(schedule.id);
+    await cancelScheduleNow(schedule.id);
     throw error;
   }
 }
 
-/** Đồng bộ lại toàn bộ: dùng sau khi đăng nhập / mở app / tải danh sách từ server. */
-export async function syncAllSchedules(schedules: ReminderSchedule[]) {
-  assertWeeklyCapacity(schedules);
-  await Notifications.cancelAllScheduledNotificationsAsync();
-  for (const s of schedules) await applySchedule(s);
+/** Lời nhắc thử không có trong database nên đồng bộ phải bỏ qua. */
+const isTestReminder = (identifier: string) => /^(rem|snooze):test-/.test(identifier);
+
+/**
+ * Đưa lịch trên máy về đúng danh sách `schedules` lấy từ server.
+ * CHỈ hủy lời nhắc hằng tuần không còn trong danh sách và lượt hoãn của lịch đã xóa/tắt.
+ * Giữ nguyên: lượt hoãn còn hiệu lực, nhắc thử, thông báo đang hiện và thông báo của chức năng khác.
+ *
+ * `marker` lấy TRƯỚC khi tải danh sách. Trả về:
+ * - 'done': đã đồng bộ;
+ * - 'stale': người dùng vừa sửa lịch trong lúc tải → danh sách đã cũ, cần tải lại;
+ * - 'logged-out': đã đăng xuất → bỏ, không đặt gì.
+ */
+export function syncAllSchedules(schedules: ReminderSchedule[], marker: SyncMarker = getSyncMarker()) {
+  return enqueue(async (): Promise<'done' | 'stale' | 'logged-out'> => {
+    if (marker.epoch !== logoutEpoch) return 'logged-out';
+    if (marker.revision !== localRevision) return 'stale';
+    assertWeeklyCapacity(schedules);
+    const wanted = schedules.flatMap(weeklyRequests);
+    const wantedIds = new Set(wanted.map((r) => r.identifier));
+    for (const s of schedules) if (s.enabled) wantedIds.add(snoozeNotificationId(s.id));
+
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    const outdated = scheduled.map((n) => n.identifier).filter((id) =>
+      (id.startsWith('rem:') || id.startsWith('snooze:')) && !isTestReminder(id) && !wantedIds.has(id));
+    await Promise.all(outdated.map((id) => Notifications.cancelScheduledNotificationAsync(id)));
+
+    for (const request of wanted) {
+      if (marker.epoch !== logoutEpoch) return 'logged-out';
+      await Notifications.scheduleNotificationAsync(request);
+    }
+    return 'done';
+  });
 }
 
 /** Hủy sạch mọi lời nhắc trên máy (tình huống số 4: đăng xuất / đổi tài khoản). */
-export async function cancelAllReminders() {
-  await Notifications.cancelAllScheduledNotificationsAsync();
-  await Notifications.dismissAllNotificationsAsync();
+export function cancelAllReminders() {
+  logoutEpoch += 1;
+  return enqueue(async () => {
+    await Notifications.cancelAllScheduledNotificationsAsync();
+    await Notifications.dismissAllNotificationsAsync();
+  });
 }
 
 /**

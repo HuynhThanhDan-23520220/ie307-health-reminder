@@ -27,19 +27,20 @@ import {
   applySchedule,
   cancelSchedule,
   scheduleTestReminder,
-  syncAllSchedules,
 } from '../services/reminder-scheduler';
+import { syncRemindersFromServer } from '../services/reminder-sync';
 
 /** Tải lịch từ server rồi đặt lại thông báo trên máy. Không gọi setState ở đây. */
 async function loadReminders() {
-  const list = await listReminders();
-  let readiness: Awaited<ReturnType<typeof ensureNotificationSetup>> | null = null;
-  let syncError: string | null = null;
+  let readiness: Awaited<ReturnType<typeof ensureNotificationSetup>>;
   try {
     readiness = await ensureNotificationSetup();
-    await syncAllSchedules(list);
-  } catch (e) { syncError = notificationErrorText(e); }
-  return { readiness, list, syncError };
+  } catch (e) {
+    // Không dùng được thông báo thì vẫn hiển thị danh sách lịch.
+    return { readiness: null, list: await listReminders(), syncError: notificationErrorText(e) };
+  }
+  const { list, error } = await syncRemindersFromServer();
+  return { readiness, list, syncError: error ? notificationErrorText(error) : null };
 }
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -60,10 +61,14 @@ type PendingAction = 'toggle' | 'delete' | 'save';
 
 export const RemindersScreen: React.FC = () => {
   const { user } = useAuth();
+  const userId = user?.id;
   const { responsive, fontsLoaded } = useAppTheme();
   const [items, setItems] = useState<ReminderSchedule[]>([]);
   const [creating, setCreating] = useState(false);
-  const [syncing, setSyncing] = useState(false);
+  const [resyncing, setResyncing] = useState(false);
+  /** Tài khoản đã tải xong lịch lần đầu; khác tài khoản hiện tại = đang tải. */
+  const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
+  const syncing = resyncing || (!!userId && loadedUserId !== userId);
   const [testing, setTesting] = useState(false);
   const [testNotice, setTestNotice] = useState(false);
   const testNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -104,9 +109,8 @@ export const RemindersScreen: React.FC = () => {
   useEffect(() => () => reportEditing(false), [reportEditing]);
 
   useEffect(() => {
-    if (!user) return undefined;
+    if (!userId) return undefined;
     let active = true;
-    setSyncing(true);
     loadReminders()
       .then(({ readiness, list, syncError }) => {
         if (!active) return;
@@ -117,11 +121,11 @@ export const RemindersScreen: React.FC = () => {
       })
       .catch((e: unknown) => {
         if (active) setMessage(errorText(e, 'Không tải được lịch nhắc.'));
-      }).finally(() => { if (active) setSyncing(false); });
+      }).finally(() => { if (active) setLoadedUserId(userId); });
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [userId]);
 
   const setPendingFor = (id: string, action: PendingAction | null) =>
     setPending((prev) => {
@@ -327,8 +331,8 @@ export const RemindersScreen: React.FC = () => {
         </AppText>
       )}
       <AppButton title="Đồng bộ lại lịch nhắc" variant="outline" style={styles.syncButton} loading={syncing} disabled={creating || editingId !== null || Object.keys(pending).length > 0} onPress={() => {
-        setSyncing(true);
-        void loadReminders().then(({ list, syncError }) => { setItems(list); setMessage(syncError ?? 'Đã đồng bộ lịch nhắc.'); }).catch(e => setMessage(errorText(e, 'Không đồng bộ được lịch nhắc.'))).finally(() => setSyncing(false));
+        setResyncing(true);
+        void loadReminders().then(({ list, syncError }) => { setItems(list); setMessage(syncError ?? 'Đã đồng bộ lịch nhắc.'); }).catch(e => setMessage(errorText(e, 'Không đồng bộ được lịch nhắc.'))).finally(() => setResyncing(false));
       }} />
 
       {items.length > 0 && (
