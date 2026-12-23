@@ -81,6 +81,8 @@ function mockDashboard(minutes: number[], target: number | null = 30, name: stri
     minutes.push(row.duration_minutes);
     return { error: null };
   });
+  const focusRows: Record<string, unknown>[] = [];
+  const focusInsert = jest.fn(async (row: Record<string, unknown>) => { focusRows.push({ id: `focus-${focusRows.length}`, ...row }); return { error: null }; });
   const range = jest.fn(async (from: number, to: number) => ({
     data: minutes.slice(from, to + 1).map(duration_minutes => ({
       occurred_at: new Date().toISOString(), duration_minutes,
@@ -89,6 +91,9 @@ function mockDashboard(minutes: number[], target: number | null = 30, name: stri
     error: null,
   }));
   jest.mocked(supabase.from).mockImplementation((table: string) => {
+    if (table === 'focus_sessions') return {
+      insert: focusInsert, select: () => ({ gte: () => ({ lt: () => ({ order: () => ({ order: () => ({ range: async () => ({ data: focusRows, count: focusRows.length, error: null }) }) }) }) }) }),
+    } as unknown as ReturnType<typeof supabase.from>;
     const profile = { display_name: name, time_zone: 'Asia/Ho_Chi_Minh' };
     const goal = target === null ? null : { daily_target_minutes: target };
     return {
@@ -105,7 +110,7 @@ function mockDashboard(minutes: number[], target: number | null = 30, name: stri
       }),
     } as unknown as ReturnType<typeof supabase.from>;
   });
-  return { insert, range };
+  return { insert, range, focusInsert };
 }
 
 async function renderDashboard() {
@@ -185,7 +190,7 @@ async function advanceSeconds(seconds: number) {
 }
 
 test('đồng hồ chỉ chạy khi bắt đầu, khôi phục phiên làm việc và dừng khi kết thúc', async () => {
-  const { insert } = mockDashboard([]);
+  const { insert, focusInsert } = mockDashboard([]);
   await renderDashboard();
   await screen.findByText('0 / 30 phút');
   await advanceSeconds(5);
@@ -201,6 +206,43 @@ test('đồng hồ chỉ chạy khi bắt đầu, khôi phục phiên làm việ
   expect(screen.getByText('00:00:00')).toBeOnTheScreen();
   expect(await AsyncStorage.getItem('breakflow:desk-break:tv1')).toBeNull();
   expect(insert).not.toHaveBeenCalled();
+  expect(focusInsert).toHaveBeenCalledWith(expect.objectContaining({ work_duration_seconds: 15, break_duration_seconds: 0, break_count: 0 }));
+});
+
+test('toàn phiên 45 + 25 phút tập trung, 15 phút nghỉ và chỉ ghi 5 phút vận động; retry phiên giữ payload', async () => {
+  const { insert, focusInsert } = mockDashboard([]);
+  const started = new Date('2026-12-23T08:00:00+07:00').getTime();
+  jest.setSystemTime(started);
+  await renderDashboard();
+  await pressTimer('Bắt đầu phiên');
+  await screen.unmount();
+  jest.setSystemTime(started + 45 * 60000);
+  await renderDashboard();
+  expect(await screen.findByText('00:45:00')).toBeOnTheScreen();
+  await pressTimer('Đứng nghỉ 5 phút');
+  await screen.unmount();
+  jest.setSystemTime(started + 60 * 60000);
+  await renderDashboard();
+  await pressTimer('Hoàn thành lượt nghỉ');
+  expect(await screen.findByText('PHIÊN LÀM VIỆC')).toBeOnTheScreen();
+  expect(insert).toHaveBeenCalledWith(expect.objectContaining({ duration_minutes: 5, occurred_at: new Date(started + 50 * 60000).toISOString() }));
+  await screen.unmount();
+  jest.setSystemTime(started + 85 * 60000);
+  await renderDashboard();
+  expect(await screen.findByText('01:10:00')).toBeOnTheScreen();
+  focusInsert.mockRejectedValueOnce(new Error('offline'));
+  await pressTimer('Kết thúc phiên');
+  expect(await screen.findByText(/Chưa thể xác nhận lưu phiên tập trung/)).toBeOnTheScreen();
+  await screen.unmount();
+  jest.setSystemTime(started + 90 * 60000);
+  await renderDashboard();
+  await pressTimer('Thử lưu phiên');
+  expect(await screen.findByText('Đã lưu phiên tập trung.')).toBeOnTheScreen();
+  expect(focusInsert).toHaveBeenCalledTimes(2);
+  expect(focusInsert.mock.calls[0][0]).toEqual(focusInsert.mock.calls[1][0]);
+  expect(focusInsert.mock.calls[0][0]).toMatchObject({ started_at: new Date(started).toISOString(), ended_at: new Date(started + 85 * 60000).toISOString(), work_duration_seconds: 4200, break_duration_seconds: 900, break_count: 1 });
+  expect(insert).toHaveBeenCalledTimes(1);
+  expect(await AsyncStorage.getItem('breakflow:desk-break:tv1')).toBeNull();
 });
 
 test('nghỉ dưới một phút có thể tiếp tục hoặc hủy và không ghi Nhật ký', async () => {
@@ -276,6 +318,8 @@ test('hoàn thành lượt nghỉ sau khi trở lại ứng dụng lưu đúng m
   expect(insert).toHaveBeenCalledWith(expect.objectContaining({
     duration_minutes: 5,
     occurred_at: new Date(t0 + 300000).toISOString(),
+    activity_type: 'standing',
+    source: 'focus_session',
   }));
   expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
 });
@@ -357,7 +401,7 @@ test('ghi nhanh đi bộ mở lại đúng dữ liệu sau khi chuyển sang dan
     await fireEvent.press(await screen.findByRole('button', { name: 'Đi bộ 15 phút' }));
     expect(await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Đi bộ');
     expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('15');
-    await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
     expect(alert).toHaveBeenLastCalledWith(
       'Bạn đang ghi vận động',
       expect.any(String),
@@ -752,7 +796,7 @@ test.each(['thêm', 'sửa'])('mở liên kết khi đang %s vận động phả
   await renderDashboard();
   await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
   if (mode === 'sửa') {
-    await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
     await fireEvent.press(await screen.findByRole('button', { name: 'Sửa' }));
     expect(await screen.findByText('Sửa vận động')).toBeOnTheScreen();
   }
@@ -782,4 +826,23 @@ test('mở app từ thông báo cũ chỉ chuyển liên kết một lần và x
   await renderDashboard();
   expect(ExpoLinking.openURL).toHaveBeenCalledTimes(1);
   expect(insert).not.toHaveBeenCalled();
+});
+
+
+test('nhật ký chỉ hiện ba tab con sau khi mở Nhật ký hôm nay', async () => {
+  mockDashboard([]);
+  await renderDashboard();
+  await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
+  expect(screen.queryByRole('tab', { name: 'Nước uống' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Tập trung' })).toBeNull();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
+  expect(await screen.findByRole('tab', { name: 'Vận động', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Nước uống' }));
+  expect(await screen.findByRole('tab', { name: 'Nước uống', selected: true })).toBeOnTheScreen();
+  expect(screen.getByRole('tab', { name: 'Nhật ký hôm nay', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Tập trung' }));
+  expect(await screen.findByRole('tab', { name: 'Tập trung', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Ghi vận động' }));
+  expect(await screen.findByRole('tab', { name: 'Ghi vận động', selected: true })).toBeOnTheScreen();
+  expect(screen.queryByRole('tab', { name: 'Tập trung' })).toBeNull();
 });

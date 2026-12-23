@@ -1,6 +1,12 @@
+import { Platform } from 'react-native';
+import { isRunningInExpoGo } from 'expo';
 import * as Notifications from 'expo-notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { DEFAULT_OPTIONS, dailyReminderMinutes, validateSchedule, assertWeeklyCapacity } from '../src/features/reminders/reminder-schema';
 import {
   REMINDER_CATEGORY_ID,
+  REMINDER_CHANNEL_ID,
+  WATER_REMINDER_CATEGORY_ID,
   SNOOZE_MINUTES,
   snoozeNotificationId,
 } from '../src/features/reminders/constants';
@@ -17,9 +23,47 @@ jest.mock('expo-crypto', () => {
   let sequence = 0;
   return { randomUUID: () => `test-uuid-${++sequence}` };
 });
+jest.mock('../src/services/supabase', () => ({ supabase: { from: jest.fn() } }));
+
+jest.mock('expo', () => ({ ...jest.requireActual('expo'), isRunningInExpoGo: jest.fn(() => false) }));
 
 beforeEach(() => {
+  jest.mocked(isRunningInExpoGo).mockReturnValue(false);
   jest.clearAllMocks();
+});
+
+describe('lịch mở rộng', () => {
+  const options = { ...DEFAULT_OPTIONS, schedule_type: 'interval' as const, end_time: '17:00:00', interval_minutes: 60, quiet_start_time: '12:00:00', quiet_end_time: '13:00:00' };
+  test('tính mốc bao gồm cuối khung và loại giờ yên lặng', () => {
+    expect(dailyReminderMinutes('08:00:00', options)).toEqual([480, 540, 600, 660, 780, 840, 900, 960, 1020]);
+    expect(dailyReminderMinutes('12:00:00', { ...DEFAULT_OPTIONS, quiet_start_time: '12:00:00', quiet_end_time: '13:00:00' })).toEqual([]);
+  });
+  test('kiểm tra khoảng lặp, giờ kết thúc và giới hạn tuần', () => {
+    expect(validateSchedule('08:00', [1], { ...options, interval_minutes: 0 })).not.toBeNull();
+    expect(validateSchedule('08:00', [1], { ...options, end_time: '07:00' })).not.toBeNull();
+    expect(assertWeeklyCapacity.bind(null, [{ ...options, local_time: '08:00', days_of_week: [1,2,3,4,5,6,7] }])).toThrow();
+  });
+  test('lịch nước interval tạo ID riêng cho từng mốc, không dùng category vận động', async () => {
+    await applySchedule({ ...options, reminder_type: 'water', id: 'water-1', user_id: 'u', local_time: '08:00', days_of_week: [1], enabled: true });
+    const requests = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls.map(([r]) => r);
+    expect(requests).toHaveLength(9);
+    expect(requests[0]).toMatchObject({ identifier: 'rem:water-1:1:480', content: { categoryIdentifier: WATER_REMINDER_CATEGORY_ID, data: { reminderType: 'water' } } });
+    expect(requests.map(r => r.identifier)).not.toContain('rem:water-1:1:720');
+  });
+  test('sửa lịch interval hủy các ID mở rộng đã đăng ký', async () => {
+    jest.mocked(Notifications.getAllScheduledNotificationsAsync).mockResolvedValueOnce([{ identifier: 'rem:old:1:480' }] as Notifications.NotificationRequest[]);
+    await applySchedule({ id: 'old', user_id: 'u', local_time: '09:00', days_of_week: [1], enabled: false });
+    expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith('rem:old:1:480');
+  });
+  test('hoãn đọc cache profile, giữ loại nước và dời đến hết quiet hours', async () => {
+    await AsyncStorage.setItem('littlesteps:profile-preferences:u', JSON.stringify({ focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 15 }));
+    const now = new Date(2026, 11, 23, 11, 50).getTime();
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await scheduleSnooze('water', 'u', { reminder_type: 'water', quiet_start_time: '12:00', quiet_end_time: '13:00' });
+      expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(expect.objectContaining({ content: expect.objectContaining({ categoryIdentifier: WATER_REMINDER_CATEGORY_ID }), trigger: expect.objectContaining({ date: new Date(2026, 11, 23, 13, 0).getTime() }) }));
+    } finally { spy.mockRestore(); await AsyncStorage.removeItem('littlesteps:profile-preferences:u'); }
+  });
 });
 
 describe('nextOccurrence', () => {
@@ -142,4 +186,23 @@ describe('applySchedule & scheduleSnooze (tình huống 3 & 7)', () => {
     expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
     expect(Notifications.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
   });
+});
+
+
+test('Expo Go Android không gửi channelId riêng ở lịch tuần, nhắc thử và hoãn; APK vẫn dùng channel riêng', async () => {
+  const platform = jest.replaceProperty(Platform, 'OS', 'android');
+  try {
+    jest.mocked(isRunningInExpoGo).mockReturnValue(true);
+    await applySchedule({ id: 'go-1', user_id: 'u', local_time: '09:00', days_of_week: [1], enabled: true });
+    await scheduleTestReminder('u');
+    await scheduleSnooze('go-1', 'u');
+    const requests = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls.map(([request]) => request);
+    expect(requests).toHaveLength(3);
+    for (const request of requests) expect(request.trigger).not.toHaveProperty('channelId');
+    jest.mocked(isRunningInExpoGo).mockReturnValue(false);
+    await scheduleTestReminder('u');
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenLastCalledWith(expect.objectContaining({
+      trigger: expect.objectContaining({ channelId: REMINDER_CHANNEL_ID }),
+    }));
+  } finally { platform.restore(); }
 });

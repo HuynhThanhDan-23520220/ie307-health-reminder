@@ -1,4 +1,5 @@
 import { supabase } from '../../../services/supabase';
+import type { ReminderOptions } from '../reminder-schema';
 
 /** Khớp schema ReminderSchedule trong docs/api/openapi.yaml (bảng reminder_schedules). */
 export type ReminderSchedule = {
@@ -7,13 +8,13 @@ export type ReminderSchedule = {
   local_time: string; // 'HH:mm:ss'
   days_of_week: number[]; // 1 = Thứ Hai ... 7 = Chủ nhật
   enabled: boolean;
-};
+} & Partial<ReminderOptions>;
 
 export type CreateReminderInput = {
   local_time: string;
   days_of_week: number[];
   enabled?: boolean;
-};
+} & Partial<ReminderOptions>;
 
 export type UpdateReminderInput = Partial<CreateReminderInput>;
 

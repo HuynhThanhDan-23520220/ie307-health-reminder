@@ -70,6 +70,8 @@ describe('ActivityListScreen — Loading, Empty, Error và Retry', () => {
         data: [
           {
             id: 'act-1',
+            activity_type: 'walk',
+            source: 'notification',
             duration_minutes: 20,
             occurred_at: '2026-12-05T08:30:00.000Z',
             note: 'Đi bộ quanh sân',
@@ -95,6 +97,8 @@ describe('ActivityListScreen — Loading, Empty, Error và Retry', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Thử lại' }));
 
     expect(await screen.findByText('Đi bộ quanh sân')).toBeOnTheScreen();
+    expect(screen.getByText('Đi bộ')).toBeOnTheScreen();
+    expect(screen.getByText('Nguồn: Thông báo')).toBeOnTheScreen();
     expect(screen.getByText('1 lần ghi')).toBeOnTheScreen();
     expect(screen.getAllByText('20 phút')).toHaveLength(2);
     expect(screen.queryByText('Mất kết nối mạng')).toBeNull();
@@ -115,7 +119,7 @@ describe('AddActivityScreen & activityRepo — Tình huống 2 & 6 (Mất mạng
     const onDone = jest.fn();
     await render(
       <LayoutProvider>
-        <AddActivityScreen prefillMinutes={15} onDone={onDone} />
+        <AddActivityScreen prefillMinutes={15} prefillType="walk" onDone={onDone} />
       </LayoutProvider>,
     );
 
@@ -130,6 +134,8 @@ describe('AddActivityScreen & activityRepo — Tình huống 2 & 6 (Mất mạng
     await fireEvent.press(screen.getByRole('button', { name: 'Thử lại' }));
 
     expect(insert).toHaveBeenCalledTimes(2);
+    expect(insert.mock.calls[0][0]).toMatchObject({ activity_type: 'walk', source: 'manual' });
+    expect(insert.mock.calls[1][0]).toEqual(insert.mock.calls[0][0]);
     expect(insert.mock.calls[0][0].request_id).toBe(insert.mock.calls[1][0].request_id);
     expect(onDone).toHaveBeenCalledWith(15);
   });
@@ -146,6 +152,17 @@ describe('AddActivityScreen & activityRepo — Tình huống 2 & 6 (Mất mạng
       insert: jest.fn().mockResolvedValue({ error: { code: '42501', message: 'forbidden' } }),
     } as unknown as ReturnType<typeof supabase.from>);
     await expect(activityRepo.create(input, 'req-1')).rejects.toMatchObject({ code: '42501' });
+  });
+
+  test('activityRepo.update cho phép sửa loại nhưng không sửa nguồn', async () => {
+    const select = jest.fn().mockResolvedValue({ data: [{ id: 'act-1' }], error: null });
+    const eq = jest.fn(() => ({ select }));
+    const update = jest.fn(() => ({ eq }));
+    jest.mocked(supabase.from).mockReturnValue({ update } as unknown as ReturnType<typeof supabase.from>);
+    const occurredAt = new Date('2026-12-05T08:30:00.000Z');
+    await activityRepo.update('act-1', { durationMinutes: 15, occurredAt, note: '', activityType: 'standing' });
+    expect(update).toHaveBeenCalledWith({ duration_minutes: 15, occurred_at: occurredAt.toISOString(), note: null, activity_type: 'standing' });
+    expect(eq).toHaveBeenCalledWith('id', 'act-1');
   });
 
   test('AppButton khóa bấm lặp trong 600 ms (tình huống 6)', async () => {

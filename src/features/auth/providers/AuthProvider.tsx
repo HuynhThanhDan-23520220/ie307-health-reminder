@@ -3,6 +3,7 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState, type 
 import { AppState, Platform } from 'react-native';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../../../services/supabase';
+import { readProfile } from '../../profile/profile.service';
 import * as authService from '../services/auth.service';
 type AuthOperation = 'signIn' | 'signUp' | 'signOut' | 'requestPasswordReset' | 'verifyOtp' | 'resendOtp' | 'cancelOtp' | 'updatePassword';
 type OtpChallenge = { email: string; purpose: authService.OtpPurpose };
@@ -47,6 +48,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [error, setError] = useState<authService.AuthOperationError | null>(null);
   const pendingOperation = useRef(false);
   const mounted = useRef(false);
+
+  const profileUserId = session?.user.id;
+  useEffect(() => {
+    if (!profileUserId) return;
+    // Đồng bộ tùy chọn sau đăng nhập/khôi phục phiên; không chặn Auth nếu offline
+    // hoặc database chưa được nâng cấp. Cache được phân vùng theo UID.
+    void readProfile(profileUserId).catch(() => undefined);
+  }, [profileUserId]);
 
   useEffect(() => {
     let active = true;

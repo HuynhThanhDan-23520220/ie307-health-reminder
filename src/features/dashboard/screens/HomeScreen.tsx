@@ -1,7 +1,8 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import Bell from 'lucide-react-native/icons/bell';
 import Footprints from 'lucide-react-native/icons/footprints';
 import PersonStanding from 'lucide-react-native/icons/person-standing';
+import Target from 'lucide-react-native/icons/target';
 import { StyleSheet, View } from 'react-native';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { useDashboard } from '../useDashboard';
@@ -17,6 +18,8 @@ import { COLORS, SPACING, useAppTheme } from '../../../theme';
 import { DeskSessionCard } from '../components/DeskSessionCard';
 import { DailyProgressHeroCard } from '../components/DailyProgressHeroCard';
 import { WeeklyTrendChartCard } from '../components/WeeklyTrendChartCard';
+import { WaterProgressCard } from '../../water-log/WaterProgressCard';
+import { FocusProgressCard } from '../../focus-session/FocusProgressCard';
 
 export type HomeScreenProps = MainTabScreenProps<'HomeTab'>;
 
@@ -27,6 +30,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
 
 function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> & { userId?: string }) {
   const quickEntrySequence = useRef(0);
+  const [focusRevision, setFocusRevision] = useState(0);
   const { responsive } = useAppTheme();
   const { state, retry } = useDashboard(userId);
 
@@ -50,7 +54,7 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
   const twoColumns = responsive.useTwoColumnRow;
 
   return (
-    <ScreenContainer contentContainerStyle={styles.page}>
+    <ScreenContainer title="LittleSteps" home contentContainerStyle={styles.page}>
       <View style={styles.greeting}>
         <View style={styles.greetingText}>
           <AppText variant="heading" weight="bold" accessibilityRole="header">
@@ -72,8 +76,9 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
       {userId && (
         <DeskSessionCard userId={userId} onSaved={() => {
           if (navigation.isFocused()) retry();
-        }} />
+        }} onFocusSaved={() => setFocusRevision(value => value + 1)} />
       )}
+      {userId && <FocusProgressCard userId={userId} revision={focusRevision}/>}
 
       {state.status === 'loading' && (
         <AppCard tone="mint" style={styles.feedback}>
@@ -88,6 +93,9 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
         </AppCard>
       )}
       {state.status === 'ready' && <DailyProgressHeroCard summary={state.summary} />}
+      {userId && <WaterProgressCard userId={userId} onGoal={() => navigation.navigate('ProfileAuthTab')}/>}
+      {userId && <AppButton icon={Target} title="Quản lý mục tiêu" variant="outline"
+        onPress={() => navigation.navigate('ProfileAuthTab')} />}
 
       <View style={styles.quickSection}>
         <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>

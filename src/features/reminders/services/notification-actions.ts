@@ -5,12 +5,16 @@ import { supabase } from '../../../services/supabase';
 import {
   ACTION_DONE,
   ACTION_SNOOZE,
+  ACTION_WATER_250,
+  ACTION_WATER_500,
   LOG_DEEP_LINK,
+  WATER_DEEP_LINK,
   QUICK_DONE_MINUTES,
-  REMINDER_CHANNEL_ID,
   resultNotificationId,
 } from '../constants';
+import { getReminderChannelId } from './notification-channel';
 import { scheduleSnooze } from './reminder-scheduler';
+import { waterRepo } from '../../water-log/waterRepo';
 
 type NotificationData = Record<string, unknown>;
 
@@ -66,16 +70,14 @@ async function markHandled(key: string) {
 }
 
 /**
- * request_id XÁC ĐỊNH (deterministic): cùng tài khoản + cùng thông báo + cùng ngày → cùng UUID.
+ * request_id XÁC ĐỊNH: cùng tài khoản + cùng ID + cùng thời điểm giao thông báo → cùng UUID.
  * Bấm "Hoàn thành" 2 lần hoặc thử lại sau mất mạng sẽ đụng ràng buộc activities_user_request_uniq (23505)
  * thay vì tạo bản ghi trùng (tình huống 6 & 7).
  */
-async function deterministicRequestId(userId: string, notificationId: string) {
-  const d = new Date();
-  const localDate = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+async function deterministicRequestId(userId: string, notificationId: string, deliveredAt: number) {
   const hex = await Crypto.digestStringAsync(
     Crypto.CryptoDigestAlgorithm.SHA256,
-    `${userId}|${notificationId}|${localDate}`,
+    `${userId}|${notificationId}|${deliveredAt}`,
   );
   // Định dạng 32 ký tự hex đầu thành UUID (đặt version 5 + variant RFC 4122).
   const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
@@ -83,21 +85,41 @@ async function deterministicRequestId(userId: string, notificationId: string) {
 }
 
 /** Hiện ngay 1 thông báo thường (không nút) để báo kết quả khi đang chạy ngầm. */
-async function showResult(notificationId: string, title: string, body: string, openLog = false) {
+async function showResult(notificationId: string, title: string, body: string, openLog = false, water = false) {
+  const channelId = getReminderChannelId();
   await Notifications.scheduleNotificationAsync({
     identifier: resultNotificationId(notificationId),
     content: {
       title,
       body,
-      data: openLog ? { kind: 'open-log', url: LOG_DEEP_LINK } : { kind: 'info' },
+      data: openLog ? { kind: 'open-log', url: water ? WATER_DEEP_LINK : LOG_DEEP_LINK } : water ? { kind: 'info', waterSaved: true } : { kind: 'info' },
     },
     // Không có thời điểm → hiện ngay; channelId để Android dùng đúng kênh nhắc.
-    trigger: { channelId: REMINDER_CHANNEL_ID },
+    trigger: channelId ? { channelId } : null,
   });
 }
 
+async function handleWaterDone(notificationId: string, ownerId: string, deliveredAt: number, amountMl: number) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session || session.user.id !== ownerId) {
+    await Notifications.dismissNotificationAsync(notificationId);
+    return true;
+  }
+  // Cùng một lượt thông báo chỉ tạo một dòng, kể cả khi người dùng chọn hai mức ml.
+  const requestId = await deterministicRequestId(ownerId, notificationId, deliveredAt);
+  try {
+    await waterRepo.create({ amountMl, occurredAt: new Date(deliveredAt) }, requestId, 'notification');
+  } catch {
+    await showResult(notificationId, 'Chưa xác nhận được nước uống', 'Kiểm tra nhật ký hoặc thử lại trên thông báo gốc.', true, true);
+    return false;
+  }
+  await Notifications.dismissNotificationAsync(notificationId);
+  await showResult(notificationId, `Đã ghi nhận ${amountMl} ml nước`, 'Xem tiến độ tại Trang chủ.', false, true);
+  return true;
+}
+
 /** Trả về true nếu đã xử lý xong (thành công hoặc bản ghi đã tồn tại). */
-async function handleDone(notificationId: string, ownerId: string) {
+async function handleDone(notificationId: string, ownerId: string, deliveredAt: number) {
   const { data: { session } } = await supabase.auth.getSession();
 
   // Đã đăng xuất hoặc đổi tài khoản → bỏ qua thông báo cũ.
@@ -106,12 +128,14 @@ async function handleDone(notificationId: string, ownerId: string) {
     return true;
   }
 
-  const requestId = await deterministicRequestId(session.user.id, notificationId);
+  const requestId = await deterministicRequestId(session.user.id, notificationId, deliveredAt);
   const { error } = await supabase.from('activities').insert({
     duration_minutes: QUICK_DONE_MINUTES,
     occurred_at: new Date().toISOString(),
     request_id: requestId,
     note: 'Ghi nhanh từ thông báo',
+    activity_type: 'stretch',
+    source: 'notification',
   });
 
   // Gỡ thông báo khỏi khay để người dùng không bấm lại.
@@ -127,10 +151,16 @@ async function handleDone(notificationId: string, ownerId: string) {
   return false;
 }
 
-async function handleSnooze(notificationId: string, scheduleId: string, ownerId: string) {
+async function handleSnooze(notificationId: string, scheduleId: string, ownerId: string, data: NotificationData) {
+  const { data: { session } } = await supabase.auth.getSession();
   // Chỉ gỡ thông báo đang hiện. KHÔNG dùng cancelScheduledNotificationAsync(id) vì sẽ xóa luôn lịch lặp hằng tuần!
   await Notifications.dismissNotificationAsync(notificationId);
-  await scheduleSnooze(scheduleId, ownerId);
+  if (!session || session.user.id !== ownerId) return true;
+  await scheduleSnooze(scheduleId, ownerId, {
+    reminder_type: data.reminderType === 'water' ? 'water' : 'activity',
+    quiet_start_time: typeof data.quietStart === 'string' ? data.quietStart : null,
+    quiet_end_time: typeof data.quietEnd === 'string' ? data.quietEnd : null,
+  });
   // Hoãn không ghi nhật ký vận động (theo INTEGRATION.md).
   return true;
 }
@@ -150,21 +180,24 @@ export async function handleNotificationResponse(
 
   if (actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
     if (data.kind === 'reminder' || data.kind === 'open-log') {
-      return typeof data.url === 'string' ? data.url : LOG_DEEP_LINK;
+      return data.reminderType === 'water' ? WATER_DEEP_LINK : typeof data.url === 'string' ? data.url : LOG_DEEP_LINK;
     }
     return null;
   }
 
   if (data.kind !== 'reminder') return null;
-  if (actionIdentifier !== ACTION_DONE && actionIdentifier !== ACTION_SNOOZE) return null;
+  const waterAmount = actionIdentifier === ACTION_WATER_250 ? 250 : actionIdentifier === ACTION_WATER_500 ? 500 : null;
+  if (actionIdentifier !== ACTION_DONE && actionIdentifier !== ACTION_SNOOZE && waterAmount === null) return null;
+  if (actionIdentifier === ACTION_DONE && data.reminderType === 'water') return WATER_DEEP_LINK;
+  if (waterAmount !== null && data.reminderType !== 'water') return null;
 
-  const handledKey = `${notificationId}|${notification.date}|${actionIdentifier}`;
+  const handledKey = `${notificationId}|${notification.date}|${waterAmount !== null ? 'water-done' : actionIdentifier}`;
   if (await wasHandled(handledKey)) return null;
 
   const done =
-    actionIdentifier === ACTION_DONE
-      ? await handleDone(notificationId, String(data.userId))
-      : await handleSnooze(notificationId, String(data.scheduleId), String(data.userId));
+    waterAmount !== null ? await handleWaterDone(notificationId, String(data.userId), notification.date, waterAmount) : actionIdentifier === ACTION_DONE
+      ? await handleDone(notificationId, String(data.userId), notification.date)
+      : await handleSnooze(notificationId, String(data.scheduleId), String(data.userId), data);
 
   if (done) await markHandled(handledKey);
   return null;

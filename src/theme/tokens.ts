@@ -74,13 +74,13 @@ export const RADIUS = {
 
 export const FONT_SIZES = {
   caption: 12,
-  bodySmall: 14,
-  body: 15,
-  subtitle: 17,
-  title: 20,
-  heading: 26,
-  hero: 32,
-  clock: 48,
+  bodySmall: 13,
+  body: 14,
+  subtitle: 16,
+  title: 19,
+  heading: 24,
+  hero: 30,
+  clock: 42,
 } as const;
 
 export type FontSizeVariant = keyof typeof FONT_SIZES;

@@ -62,3 +62,16 @@ test('web không đăng ký thông báo', async () => {
   expect(ensureNotificationSetup).not.toHaveBeenCalled();
   expect(Notifications.addNotificationResponseReceivedListener).not.toHaveBeenCalled();
 });
+
+
+test('Android: lỗi khởi tạo channel không tạo unhandled rejection khi mở app', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  jest.mocked(ensureNotificationSetup).mockRejectedValueOnce(new Error('setNotificationChannelAsync: NullPointerException'));
+  await renderHook(() => useNotificationEvents());
+  await waitFor(() => expect(warn).toHaveBeenCalledWith(
+    expect.stringContaining('Không khởi tạo được thông báo'),
+    expect.stringContaining('NullPointerException'),
+  ));
+  expect(Notifications.addNotificationResponseReceivedListener).toHaveBeenCalledTimes(1);
+});

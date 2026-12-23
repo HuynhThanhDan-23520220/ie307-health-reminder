@@ -4,7 +4,10 @@ import * as Notifications from 'expo-notifications';
 import {
   ACTION_DONE,
   ACTION_SNOOZE,
+  ACTION_WATER_250,
+  ACTION_WATER_500,
   LOG_DEEP_LINK,
+  WATER_DEEP_LINK,
   SNOOZE_MINUTES,
 } from '../src/features/reminders/constants';
 import { AuthProvider } from '../src/features/auth/providers/AuthProvider';
@@ -84,6 +87,35 @@ beforeEach(async () => {
   });
 });
 
+test('thông báo nước không ghi nhầm hoạt động vận động', async () => {
+  const response = makeResponse(ACTION_DONE);
+  response.notification.request.content.data = { ...response.notification.request.content.data, reminderType: 'water' };
+  expect(await handleNotificationResponse(response)).toBe(WATER_DEEP_LINK);
+  expect(supabase.from).not.toHaveBeenCalled();
+});
+
+test('nút 250 ml ghi water_logs đúng nguồn, cùng thông báo không ghi thêm khi chọn 500 ml', async () => {
+  const insert = jest.fn().mockResolvedValue({ error: null });
+  jest.mocked(supabase.from).mockReturnValue({ insert } as unknown as ReturnType<typeof supabase.from>);
+  const response = makeResponse(ACTION_WATER_250);
+  response.notification.request.content.data = { ...response.notification.request.content.data, reminderType: 'water' };
+  await handleNotificationResponse(response);
+  await handleNotificationResponse({ ...response, actionIdentifier: ACTION_WATER_500 });
+  expect(supabase.from).toHaveBeenCalledWith('water_logs');
+  expect(supabase.from).not.toHaveBeenCalledWith('activities');
+  expect(insert).toHaveBeenCalledTimes(1);
+  expect(insert).toHaveBeenCalledWith(expect.objectContaining({ amount_ml: 250, source: 'notification' }));
+});
+
+test('hai lượt hoãn khác nhau cùng lịch trong một ngày có request_id khác nhau', async () => {
+  const insert = jest.fn().mockResolvedValue({ error: null });
+  jest.mocked(supabase.from).mockReturnValue({ insert } as unknown as ReturnType<typeof supabase.from>);
+  await handleNotificationResponse(makeResponse(ACTION_DONE, 1765000000000, 'snooze:sched-1'));
+  await handleNotificationResponse(makeResponse(ACTION_DONE, 1765003600000, 'snooze:sched-1'));
+  expect(insert).toHaveBeenCalledTimes(2);
+  expect(insert.mock.calls[0][0].request_id).not.toBe(insert.mock.calls[1][0].request_id);
+});
+
 test('hai lượt nhắc thử khác nhau đều ghi 5 phút, giao lại cùng lượt không ghi thêm', async () => {
   const insert = jest.fn().mockResolvedValue({ error: null });
   jest.mocked(supabase.from).mockReturnValue({
@@ -98,6 +130,7 @@ test('hai lượt nhắc thử khác nhau đều ghi 5 phút, giao lại cùng l
 
   expect(insert).toHaveBeenCalledTimes(2);
   expect(insert.mock.calls[0][0].duration_minutes).toBe(5);
+  expect(insert.mock.calls[0][0]).toMatchObject({ activity_type: 'stretch', source: 'notification' });
   expect(insert.mock.calls[1][0].duration_minutes).toBe(5);
   expect(insert.mock.calls[0][0].request_id).not.toBe(insert.mock.calls[1][0].request_id);
 });

@@ -8,7 +8,9 @@ import { AppButton, AppCard, AppText } from '../../../components';
 import { COLORS, RADIUS, SPACING, useAppTheme } from '../../../theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { activityRepo } from '../../activity-log/activityRepo';
-import { newRequestId } from '../../../utils/requestId';
+import { readCachedProfilePreferences } from '../../profile/profile.service';
+import { beginRest, finishPayload, finishWork, freezeRest, newSession, readSession, resumeWork, type Session } from '../../focus-session/focusTimer';
+import { focusSessionRepo } from '../../focus-session/focusSessionRepo';
 
 const formatTime = (seconds: number) =>
   [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
@@ -16,30 +18,8 @@ const formatTime = (seconds: number) =>
     .join(':');
 
 const MINUTE = 60_000;
-const BREAK_TIME = 5 * MINUTE;
 
-type Work = { kind: 'work'; start: number };
-type Rest = { kind: 'rest'; end: number; requestId: string };
-type PendingSave = { kind: 'save'; end: number; minutes: number; requestId: string };
-type Session = Work | Rest | PendingSave;
-
-function readSession(raw: string): Session | null {
-  const value = JSON.parse(raw);
-  if (value?.kind === 'work' && Number.isFinite(value.start)) return value;
-  if (!Number.isFinite(value?.end) || !value.requestId || typeof value.requestId !== 'string') {
-    return null;
-  }
-  // Phiên nghỉ từ bản trước chỉ lưu giờ kết thúc và mã yêu cầu.
-  if (value.kind === undefined || value.kind === 'rest') {
-    return { kind: 'rest', end: value.end, requestId: value.requestId };
-  }
-  if (value.kind === 'save' && Number.isInteger(value.minutes) && value.minutes >= 1 && value.minutes <= 5) {
-    return value;
-  }
-  return null;
-}
-
-export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: () => void }) {
+export function DeskSessionCard({ userId, onSaved, onFocusSaved }: { userId: string; onSaved: () => void; onFocusSaved?: () => void }) {
   const { responsive, reduceMotion } = useAppTheme();
   const storageKey = `breakflow:desk-break:${userId}`;
   const [now, setNow] = useState(Date.now);
@@ -57,7 +37,13 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
       try {
         const raw = await AsyncStorage.getItem(storageKey);
         if (!active || !raw) return;
-        setSession(readSession(raw));
+        const restored = readSession(raw);
+        if (restored.migrated && restored.session) {
+          await AsyncStorage.setItem(storageKey, JSON.stringify(restored.session));
+          if (!active) return;
+          setMessage('Đã khôi phục đoạn phiên cũ; thời gian trước đoạn này chưa được lưu.');
+        }
+        setSession(restored.session);
         setNow(Date.now());
       } catch {
         if (active) setMessage('Không thể khôi phục phiên trước.');
@@ -73,7 +59,7 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
   }, [storageKey]);
 
   useEffect(() => {
-    if (!session || session.kind === 'save') return;
+    if (!session || session.kind === 'save' || session.kind === 'finish') return;
     const update = () => setNow(Date.now());
     const timer = setInterval(update, 1000);
     const subscription = AppState.addEventListener('change', update);
@@ -83,27 +69,36 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
     };
   }, [session]);
 
-  const changeSession = async (next: Session | null) => {
+  const changeSession = async (next: Session) => {
     if (busy || pending.current) return;
     pending.current = true;
     setBusy(true);
     setMessage('');
     try {
-      if (next) await AsyncStorage.setItem(storageKey, JSON.stringify(next));
-      else await AsyncStorage.removeItem(storageKey);
+      await AsyncStorage.setItem(storageKey, JSON.stringify(next));
       if (!mounted.current) return;
       setStoppedAt(null);
       setSession(next);
       setNow(Date.now());
-      if (next?.kind !== 'save') return;
+      if (next.kind === 'finish') {
+        await focusSessionRepo.create(finishPayload(next));
+        await AsyncStorage.removeItem(storageKey);
+        if (!mounted.current) return;
+        setSession(null);
+        setMessage('Đã lưu phiên tập trung.');
+        onFocusSaved?.();
+        return;
+      }
+      if (next.kind !== 'save') return;
 
       // Chốt số phút và mã yêu cầu trước khi gửi để lần thử lại vẫn ghi đúng lượt nghỉ cũ.
       await activityRepo.create({
+        activityType: 'standing',
         durationMinutes: next.minutes,
         occurredAt: new Date(next.end),
         note: `Đứng nghỉ ${next.minutes} phút`,
-      }, next.requestId);
-      const work: Work = { kind: 'work', start: Date.now() };
+      }, next.requestId, 'focus_session');
+      const work = resumeWork(next, Date.now());
       await AsyncStorage.setItem(storageKey, JSON.stringify(work));
       if (!mounted.current) return;
       setSession(work);
@@ -113,14 +108,17 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
     } catch {
       setMessage(next?.kind === 'save'
         ? 'Chưa thể xác nhận lưu. Hãy thử lại với lượt nghỉ này.'
-        : 'Không thể cập nhật phiên. Vui lòng thử lại.');
+        : next.kind === 'finish' ? 'Chưa thể xác nhận lưu phiên tập trung. Hãy thử lại.' : 'Không thể cập nhật phiên. Vui lòng thử lại.');
     } finally {
       pending.current = false;
       setBusy(false);
     }
   };
 
-  const startWork = () => changeSession({ kind: 'work', start: Date.now() });
+  const startWork = async () => {
+    const preferences = await readCachedProfilePreferences(userId);
+    await changeSession(newSession(Date.now(), preferences.focus_duration_minutes, preferences.break_duration_minutes));
+  };
   let title = 'PHIÊN TẬP TRUNG';
   let seconds = 0;
   let hint = 'Sẵn sàng tập trung?';
@@ -128,19 +126,19 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
 
   if (session?.kind === 'work') {
     title = 'PHIÊN LÀM VIỆC';
-    seconds = Math.max(0, Math.floor((now - session.start) / 1000));
-    hint = 'Một nhịp nghỉ nhỏ, thêm nhiều tỉnh táo.';
+    seconds = Math.max(0, Math.floor((session.workMs + Math.max(0, now - session.start)) / 1000));
+    hint = `Tổng thời gian tập trung · Mục tiêu mỗi lượt ${session.focusMinutes} phút.`;
     actions = (
       <>
         <AppButton
           style={styles.pairedAction}
           key="rest"
           icon={StretchHorizontal}
-          title="Đứng nghỉ 5 phút"
+          title={`Đứng nghỉ ${session.breakMinutes} phút`}
           loading={busy}
-          onPress={() => changeSession({ kind: 'rest', end: Date.now() + BREAK_TIME, requestId: newRequestId() })}
+          onPress={() => changeSession(beginRest(session, Date.now()))}
         />
-        <AppButton style={styles.pairedAction} icon={Square} title="Kết thúc phiên" variant="outline" disabled={busy} onPress={() => changeSession(null)} />
+        <AppButton style={styles.pairedAction} icon={Square} title="Kết thúc phiên" variant="outline" disabled={busy} onPress={() => changeSession(finishWork(session, Date.now()))} />
       </>
     );
   } else if (session?.kind === 'rest') {
@@ -148,10 +146,10 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
     seconds = Math.max(0, Math.ceil((session.end - now) / 1000));
     hint = 'Thả lỏng vai. Hít thở. Đổi tư thế.';
     const save = (end: number, minutes: number) =>
-      changeSession({ kind: 'save', end, minutes, requestId: session.requestId });
+      changeSession(freezeRest(session, end, minutes));
     if (stoppedAt !== null) {
       // Tính đến lúc bấm kết thúc, bỏ qua thời gian người dùng đọc xác nhận.
-      const elapsed = Math.max(0, stoppedAt - (session.end - BREAK_TIME));
+      const elapsed = Math.max(0, stoppedAt - session.restStart);
       const minutes = Math.floor(elapsed / MINUTE);
       seconds = Math.floor(elapsed / 1000);
       title = 'KẾT THÚC NGHỈ SỚM?';
@@ -163,15 +161,15 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
             key="confirm"
             title={minutes ? 'Kết thúc và lưu' : 'Hủy lượt nghỉ'}
             loading={busy}
-            onPress={() => minutes ? save(stoppedAt, minutes) : startWork()}
+            onPress={() => minutes ? save(stoppedAt, minutes) : changeSession(resumeWork(session, Date.now()))}
           />
           <AppButton style={styles.pairedAction} title="Tiếp tục nghỉ" variant="outline" disabled={busy} onPress={() => setStoppedAt(null)} />
         </>
       );
     } else if (seconds === 0) {
-      title = 'ĐÃ NGHỈ ĐỦ 5 PHÚT';
+      title = `ĐÃ NGHỈ ĐỦ ${session.breakMinutes} PHÚT`;
       hint = 'Xác nhận để lưu vào Nhật ký.';
-      actions = <AppButton key="finish" title="Hoàn thành lượt nghỉ" loading={busy} onPress={() => save(session.end, 5)} />;
+      actions = <AppButton key="finish" title="Hoàn thành lượt nghỉ" loading={busy} onPress={() => save(session.end, session.breakMinutes)} />;
     } else {
       actions = (
         <AppButton key="early" title="Kết thúc nghỉ" disabled={busy} onPress={() => {
@@ -186,6 +184,13 @@ export function DeskSessionCard({ userId, onSaved }: { userId: string; onSaved: 
     seconds = session.minutes * 60;
     hint = `Ghi nhận ${session.minutes} phút nghỉ vào Nhật ký.`;
     actions = <AppButton key="retry" title="Thử lưu lại" loading={busy} onPress={() => changeSession(session)} />;
+  }
+
+  else if (session?.kind === 'finish') {
+    title = 'PHIÊN TẬP TRUNG CHỜ LƯU';
+    seconds = Math.floor(session.workMs / 1000);
+    hint = 'Phiên đã kết thúc. Thử lưu lại để giữ lịch sử.';
+    actions = <AppButton key="retry-focus" title="Thử lưu phiên" loading={busy} onPress={() => changeSession(session)} />;
   }
 
   const [lift] = useState(() => new Animated.Value(0));

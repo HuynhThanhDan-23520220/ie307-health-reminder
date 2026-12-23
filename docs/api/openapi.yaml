@@ -15,6 +15,8 @@ tags:
 - name: Profiles
 - name: Goals
 - name: Activities
+- name: WaterLogs
+- name: FocusSessions
 - name: Reminders
 x-verification:
   status: draft-for-integration
@@ -201,6 +203,7 @@ paths:
           - '*'
           - user_id,display_name,time_zone
           - user_id,display_name,time_zone,created_at
+          - user_id,display_name,avatar_url,birth_date,time_zone,focus_duration_minutes,break_duration_minutes,snooze_minutes,created_at,updated_at
           default: '*'
       - $ref: '#/components/parameters/OwnerFilter'
       responses:
@@ -457,10 +460,12 @@ paths:
                   occurred_at: '2026-11-11T09:35:00+07:00'
                   request_id: 31e40d57-7462-41e8-8e95-4a993e13b2af
                   note: Đi bộ
-      description: Database tự điền user_id bằng auth.uid() từ JWT. App chỉ gửi duration_minutes, occurred_at, request_id
-        và note nếu có; gửi cột bị hạn chế như user_id có thể bị từ chối với 42501. Sinh request_id trước lần gửi
+                  activity_type: walk
+                  source: manual
+      description: Database tự điền user_id bằng auth.uid() từ JWT. App gửi duration_minutes, occurred_at, request_id,
+        activity_type, source và note nếu có; gửi cột bị hạn chế như user_id có thể bị từ chối với 42501. Sinh request_id trước lần gửi
         đầu. Retry giữ nguyên request_id và payload. UNIQUE(user_id, request_id) chặn bản ghi thứ hai bằng 409/23505.
-        Đọc lại theo request_id, so sánh số phút, thời điểm quy về cùng instant và note (bỏ trống được quy về null).
+        Khi đối chiếu theo request_id, so sánh số phút, thời điểm quy về cùng instant, activity_type, source và note (bỏ trống được quy về null).
         Cùng nội dung dùng lại bản ghi; khác nội dung báo xung đột ở app. Máy chủ không tự trả lại bản ghi cũ.
     patch:
       operationId: updateActivity
@@ -514,7 +519,7 @@ paths:
                     hint: null
         default:
           description: Lỗi gateway, giới hạn dịch vụ hoặc máy chủ. Kiểm tra Content-Type và xử lý lỗi mạng.
-      description: Chỉ sửa duration_minutes, occurred_at và note. JWT xác định chủ sở hữu. Trigger tự cập nhật updated_at,
+      description: Chỉ sửa duration_minutes, occurred_at, activity_type và note; giữ nguyên source. JWT xác định chủ sở hữu. Trigger tự cập nhật updated_at,
         app không gửi trường này. [] nghĩa là không có dòng được cập nhật; tải lại và báo bản ghi không còn khả
         dụng. Chưa có kiểm tra phiên bản chống ghi đè đồng thời. Sau thành công tải lại nhật ký/tổng phút, gồm ngày
         cũ và mới nếu đổi occurred_at.
@@ -528,6 +533,7 @@ paths:
               edit:
                 value:
                   duration_minutes: 15
+                  activity_type: stretch
                   note: Đã cập nhật bằng Postman
               clearNote:
                 value:
@@ -729,6 +735,121 @@ paths:
       description: Database lưu cấu hình; app đồng bộ lịch thông báo trên thiết bị sau khi xác nhận các dòng trả
         về. Với PATCH/DELETE, [] nghĩa là không có dòng được xử lý. Hoãn 5 phút là thao tác cục bộ và không ghi
         activities.
+  /rest/v1/water_logs:
+    get:
+      operationId: listWaterLogs
+      tags: [WaterLogs]
+      summary: Đọc nhật ký nước theo khoảng ngày hoặc request_id
+      parameters:
+      - name: occurred_at
+        in: query
+        schema: { type: string }
+        description: Dùng gte và lt trên cùng cột để lọc khoảng ngày, kết hợp phân trang.
+      - name: request_id
+        in: query
+        schema: { type: string }
+        description: eq.UUID để kiểm tra lại yêu cầu đã lưu.
+      responses:
+        '200':
+          description: Nhật ký thuộc tài khoản đang đăng nhập.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/WaterLog' } }
+        '401': { $ref: '#/components/responses/InvalidJwt' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createWaterLog
+      tags: [WaterLogs]
+      summary: Ghi một lần uống nước
+      description: DB điền user_id; giữ nguyên request_id và nội dung khi retry. 23505 cần đọc lại và so sánh nội dung.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateWaterLog' }
+      responses:
+        '201': { description: Đã tạo bản ghi. }
+        '400': { $ref: '#/components/responses/InvalidData' }
+        '401': { $ref: '#/components/responses/InvalidJwt' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    patch:
+      operationId: updateWaterLog
+      tags: [WaterLogs]
+      summary: Sửa lượng nước hoặc thời điểm uống
+      parameters:
+      - $ref: '#/components/parameters/ActivityIdRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateWaterLog' }
+      responses:
+        '204': { description: Đã xử lý cập nhật; dùng Prefer return=representation để xác minh số dòng. }
+        '200': { description: Dòng cập nhật nếu Prefer return=representation. }
+        '400': { $ref: '#/components/responses/InvalidData' }
+        '401': { $ref: '#/components/responses/InvalidJwt' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      operationId: deleteWaterLog
+      tags: [WaterLogs]
+      summary: Xóa bản ghi nước
+      parameters:
+      - $ref: '#/components/parameters/ActivityIdRequired'
+      responses:
+        '204': { description: Đã xử lý xóa. }
+        '200': { description: Dòng đã xóa nếu Prefer return=representation. }
+        '401': { $ref: '#/components/responses/InvalidJwt' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /rest/v1/focus_sessions:
+    get:
+      operationId: listFocusSessions
+      tags: [FocusSessions]
+      summary: Đọc phiên đã hoàn thành theo ngày bắt đầu hoặc request_id
+      parameters:
+      - name: started_at
+        in: query
+        schema: { type: string }
+        description: Lọc gte và lt theo ngày của profile, kết hợp phân trang.
+      - name: request_id
+        in: query
+        schema: { type: string }
+        description: eq.UUID để đối chiếu yêu cầu trùng.
+      responses:
+        '200':
+          description: Danh sách phiên thuộc tài khoản đang đăng nhập.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/FocusSession' } }
+        '401': { $ref: '#/components/responses/InvalidJwt' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createFocusSession
+      tags: [FocusSessions]
+      summary: Lưu một phiên đã kết thúc
+      description: Client lưu payload đã chốt và request_id local trước khi gửi; retry không thay đổi dữ liệu. Không tự ghi thêm activities.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateFocusSession' }
+      responses:
+        '201': { description: Đã tạo phiên. }
+        '400': { $ref: '#/components/responses/InvalidData' }
+        '401': { $ref: '#/components/responses/InvalidJwt' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      operationId: deleteFocusSession
+      tags: [FocusSessions]
+      summary: Xóa phiên đã lưu (không xóa nhật ký vận động)
+      parameters:
+      - $ref: '#/components/parameters/ActivityIdRequired'
+      responses:
+        '204': { description: Đã xử lý xóa. }
+        '200': { description: Dòng đã xóa nếu Prefer return=representation. }
+        '401': { $ref: '#/components/responses/InvalidJwt' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 components:
   securitySchemes:
     SupabaseApiKey:
@@ -939,6 +1060,21 @@ components:
           type: string
           description: Tên múi giờ IANA. App kiểm tra hợp lệ, cột text hiện chưa có CHECK cho IANA.
           example: Asia/Ho_Chi_Minh
+        focus_duration_minutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          default: 45
+        break_duration_minutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          default: 5
+        snooze_minutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          default: 5
         created_at:
           type: string
           format: date-time
@@ -951,6 +1087,9 @@ components:
       - avatar_url
       - birth_date
       - time_zone
+      - focus_duration_minutes
+      - break_duration_minutes
+      - snooze_minutes
       - created_at
       - updated_at
     UpdateProfile:
@@ -973,6 +1112,18 @@ components:
           type: string
           description: Tên múi giờ IANA. App kiểm tra hợp lệ, cột text hiện chưa có CHECK cho IANA.
           example: Asia/Ho_Chi_Minh
+        focus_duration_minutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+        break_duration_minutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+        snooze_minutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
       minProperties: 1
       additionalProperties: false
     Goal:
@@ -982,9 +1133,17 @@ components:
           type: string
           format: uuid
         daily_target_minutes:
-          type: integer
+          type:
+          - integer
+          - 'null'
           minimum: 1
           maximum: 1440
+        daily_water_target_ml:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          maximum: 2147483647
         created_at:
           type: string
           format: date-time
@@ -994,17 +1153,25 @@ components:
       required:
       - user_id
       - daily_target_minutes
+      - daily_water_target_ml
       - created_at
       - updated_at
     SaveGoal:
       type: object
       properties:
         daily_target_minutes:
-          type: integer
+          type:
+          - integer
+          - 'null'
           minimum: 1
           maximum: 1440
-      required:
-      - daily_target_minutes
+        daily_water_target_ml:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          maximum: 2147483647
+      minProperties: 1
       additionalProperties: false
     Activity:
       type: object
@@ -1029,6 +1196,14 @@ components:
           type:
           - string
           - 'null'
+        activity_type:
+          type: string
+          enum: [walk, stretch, standing, other]
+          default: other
+        source:
+          type: string
+          enum: [manual, notification, focus_session, unknown]
+          default: unknown
         created_at:
           type: string
           format: date-time
@@ -1042,6 +1217,8 @@ components:
       - occurred_at
       - request_id
       - note
+      - activity_type
+      - source
       - created_at
       - updated_at
     CreateActivity:
@@ -1061,6 +1238,14 @@ components:
           type:
           - string
           - 'null'
+        activity_type:
+          type: string
+          enum: [walk, stretch, standing, other]
+          default: other
+        source:
+          type: string
+          enum: [manual, notification, focus_session, unknown]
+          default: unknown
       required:
       - duration_minutes
       - occurred_at
@@ -1068,6 +1253,57 @@ components:
       additionalProperties: false
       description: Chỉ gửi các trường nhập liệu. Bỏ user_id, id, created_at, updated_at. Database điền user_id bằng
         auth.uid() từ JWT. Giới hạn lưu trữ 1–1440 phút; giao diện có thể áp giới hạn thấp hơn.
+    FocusSession:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time }
+        work_duration_seconds: { type: integer, minimum: 0 }
+        break_duration_seconds: { type: integer, minimum: 0 }
+        break_count: { type: integer, minimum: 0 }
+        request_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateFocusSession:
+      type: object
+      properties:
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time }
+        work_duration_seconds: { type: integer, minimum: 0 }
+        break_duration_seconds: { type: integer, minimum: 0 }
+        break_count: { type: integer, minimum: 0 }
+        request_id: { type: string, format: uuid }
+      required: [started_at, ended_at, work_duration_seconds, break_duration_seconds, break_count, request_id]
+      additionalProperties: false
+    WaterLog:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        amount_ml: { type: integer, minimum: 1, maximum: 2147483647 }
+        occurred_at: { type: string, format: date-time }
+        source: { type: string, enum: [manual, notification] }
+        request_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateWaterLog:
+      type: object
+      properties:
+        amount_ml: { type: integer, minimum: 1, maximum: 2147483647 }
+        occurred_at: { type: string, format: date-time }
+        source: { type: string, enum: [manual, notification], default: manual }
+        request_id: { type: string, format: uuid }
+      required: [amount_ml, occurred_at, request_id]
+      additionalProperties: false
+    UpdateWaterLog:
+      type: object
+      properties:
+        amount_ml: { type: integer, minimum: 1, maximum: 2147483647 }
+        occurred_at: { type: string, format: date-time }
+      minProperties: 1
+      additionalProperties: false
     ReminderSchedule:
       type: object
       properties:
@@ -1094,6 +1330,27 @@ components:
           description: Mảng một chiều. 1 là thứ Hai, 7 là Chủ nhật. Không nhận phần tử null.
         enabled:
           type: boolean
+        reminder_type:
+          type: string
+          enum: [activity, water]
+          default: activity
+        schedule_type:
+          type: string
+          enum: [fixed, interval]
+          default: fixed
+        end_time:
+          type: [string, 'null']
+          example: '17:00:00'
+        interval_minutes:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 1440
+        quiet_start_time:
+          type: [string, 'null']
+          example: '12:00:00'
+        quiet_end_time:
+          type: [string, 'null']
+          example: '13:00:00'
         created_at:
           type: string
           format: date-time
@@ -1106,6 +1363,12 @@ components:
       - local_time
       - days_of_week
       - enabled
+      - reminder_type
+      - schedule_type
+      - end_time
+      - interval_minutes
+      - quiet_start_time
+      - quiet_end_time
       - created_at
       - updated_at
     CreateReminderSchedule:
@@ -1137,6 +1400,27 @@ components:
         enabled:
           type: boolean
           default: true
+        reminder_type:
+          type: string
+          enum: [activity, water]
+          default: activity
+        schedule_type:
+          type: string
+          enum: [fixed, interval]
+          default: fixed
+        end_time:
+          type: [string, 'null']
+          example: '17:00:00'
+        interval_minutes:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 1440
+        quiet_start_time:
+          type: [string, 'null']
+          example: '12:00:00'
+        quiet_end_time:
+          type: [string, 'null']
+          example: '13:00:00'
       required:
       - local_time
       additionalProperties: false
@@ -1160,6 +1444,27 @@ components:
           description: Mảng một chiều. 1 là thứ Hai, 7 là Chủ nhật. Không nhận phần tử null.
         enabled:
           type: boolean
+        reminder_type:
+          type: string
+          enum: [activity, water]
+          default: activity
+        schedule_type:
+          type: string
+          enum: [fixed, interval]
+          default: fixed
+        end_time:
+          type: [string, 'null']
+          example: '17:00:00'
+        interval_minutes:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 1440
+        quiet_start_time:
+          type: [string, 'null']
+          example: '12:00:00'
+        quiet_end_time:
+          type: [string, 'null']
+          example: '13:00:00'
       minProperties: 1
       additionalProperties: false
     UpdateActivity:
@@ -1178,6 +1483,10 @@ components:
           type:
           - string
           - 'null'
+        activity_type:
+          type: string
+          enum: [walk, stretch, standing, other]
+          description: Loại vận động có thể sửa. Nguồn ghi nhận source không được sửa.
       minProperties: 1
       additionalProperties: false
     ProfileTestView:

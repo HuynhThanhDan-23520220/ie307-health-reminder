@@ -157,6 +157,7 @@ function TimeColumn({ unit, value, layout, onSelect, onMoving }: ColumnProps) {
 }
 
 interface PickerProps {
+  accessibilityLabel?: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
@@ -226,14 +227,14 @@ function TimeDialog({ value, onChange, onClose }: PickerProps & { onClose: () =>
   );
 }
 
-export function ReminderTimePicker({ value, onChange, disabled = false }: PickerProps) {
+export function ReminderTimePicker({ value, onChange, disabled = false, accessibilityLabel = 'Chọn giờ nhắc' }: PickerProps) {
   const [open, setOpen] = useState(false);
   return (
-    <View>
+    <View style={styles.picker}>
       <Pressable
         disabled={disabled}
         accessibilityRole="button"
-        accessibilityLabel="Chọn giờ nhắc"
+        accessibilityLabel={accessibilityLabel}
         accessibilityValue={{ text: value }}
         accessibilityHint="Mở bộ chọn giờ và phút theo định dạng 24 giờ"
         accessibilityState={{ disabled, expanded: open }}
@@ -260,9 +261,10 @@ export function ReminderTimePicker({ value, onChange, disabled = false }: Picker
 }
 
 const styles = StyleSheet.create({
+  picker: { marginTop: SPACING.sm },
   trigger: {
     backgroundColor: COLORS.hydrationLight, borderRadius: RADIUS.xl, overflow: 'hidden',
-    paddingTop: SPACING.md, paddingBottom: SPACING.xxxl, alignItems: 'center',
+    paddingTop: SPACING.md, paddingBottom: SPACING.xxl, alignItems: 'center',
   },
   // Giữ phần đồi phía dưới để không che giờ khi người dùng tăng cỡ chữ.
   hills: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 34 },

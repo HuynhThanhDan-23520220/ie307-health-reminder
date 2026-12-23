@@ -50,13 +50,15 @@ test('sửa hoạt động chỉ báo hoàn tất sau khi cập nhật thành c�
   const cancel = jest.fn();
   jest.mocked(activityRepo.update).mockResolvedValue(undefined);
   await render(<LayoutProvider><EditActivityScreen
-    activity={{ id: 'act-1', durationMinutes: 15, occurredAt: '2025-01-01T08:00:00.000Z', note: 'Đi bộ' }}
+    activity={{ id: 'act-1', durationMinutes: 15, occurredAt: '2025-01-01T08:00:00.000Z', note: 'Đi bộ', activityType: 'walk', source: 'manual' }}
     onDone={done} onCancel={cancel}
   /></LayoutProvider>);
+  expect(screen.getByRole('button', { name: 'Đi bộ' }).props.accessibilityState.selected).toBe(true);
+  await fireEvent.press(screen.getByRole('button', { name: 'Vươn vai' }));
   await fireEvent.changeText(screen.getByLabelText('Thời lượng vận động, đơn vị phút'), '25');
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
-  expect(activityRepo.update).toHaveBeenCalledWith('act-1', expect.objectContaining({ durationMinutes: 25 }));
+  expect(activityRepo.update).toHaveBeenCalledWith('act-1', expect.objectContaining({ durationMinutes: 25, activityType: 'stretch' }));
   expect(cancel).not.toHaveBeenCalled();
 });
 
@@ -64,7 +66,7 @@ test('hủy sửa gọi onCancel mà không lưu', async () => {
   const cancel = jest.fn();
   jest.mocked(activityRepo.update).mockClear();
   await render(<LayoutProvider><EditActivityScreen
-    activity={{ id: 'act-2', durationMinutes: 15, occurredAt: '2025-01-01T08:00:00.000Z', note: null }}
+    activity={{ id: 'act-2', durationMinutes: 15, occurredAt: '2025-01-01T08:00:00.000Z', note: null, activityType: 'other', source: 'unknown' }}
     onDone={jest.fn()} onCancel={cancel}
   /></LayoutProvider>);
   await fireEvent.press(screen.getByRole('button', { name: 'Hủy' }));
