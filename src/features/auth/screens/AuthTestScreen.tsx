@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { AppButton, AppCard, AppInput, AppText, ScreenContainer } from '../../../components';
 import { Meadow } from '../../../components/common/Meadow';
-import { supabase } from '../../../services/supabase';
+import { ProfileCard } from '../../profile/ProfileCard';
+import { GoalsCard } from '../../goals/GoalsCard';
 import { COLORS, RADIUS, SPACING } from '../../../theme';
 import LogOut from 'lucide-react-native/icons/log-out';
-import UserRound from 'lucide-react-native/icons/user-round';
 import { AuthField } from '../components/AuthField';
 import { AuthIllustration } from '../components/AuthIllustration';
 import { useAuth } from '../hooks/useAuth';
@@ -27,75 +27,6 @@ function Feedback({ message }: { message?: string }) {
     >
       {message}
     </AppText>
-  );
-}
-
-type ProfileView = { display_name: string | null; time_zone: string | null };
-
-function ProfileCard({ userId }: { userId: string }) {
-  const [result, setResult] = useState<ProfileView | string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const mounted = useRef(false);
-  const pending = useRef(false);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-
-  async function readProfile() {
-    if (pending.current) return;
-    pending.current = true;
-    setIsLoading(true);
-    setResult(null);
-    try {
-      const { data, error } = await supabase.from('profiles')
-        .select('user_id,display_name,time_zone,created_at')
-        .eq('user_id', userId);
-      if (error) throw new Error(`${error.code}: ${error.message}`);
-      if (mounted.current) {
-        setResult(data[0] ?? 'Chưa tìm thấy hồ sơ của bạn.');
-      }
-    } catch {
-      if (mounted.current) setResult('Không đọc được hồ sơ. Vui lòng thử lại.');
-    } finally {
-      pending.current = false;
-      if (mounted.current) setIsLoading(false);
-    }
-  }
-
-  return (
-    <AppCard style={styles.section}>
-      <AppText variant="subtitle" weight="bold" accessibilityRole="header">Thông tin cá nhân</AppText>
-      <View accessibilityLiveRegion="polite">
-        {isLoading ? (
-          <AppText>Đang đọc hồ sơ…</AppText>
-        ) : typeof result === 'string' ? (
-          <Feedback message={result} />
-        ) : result ? (
-          <View style={styles.section}>
-            <View>
-              <AppText variant="bodySmall" color={COLORS.textMuted}>Tên hiển thị</AppText>
-              <AppText selectable weight="600">{result.display_name || 'Chưa đặt tên'}</AppText>
-            </View>
-            <View>
-              <AppText variant="bodySmall" color={COLORS.textMuted}>Múi giờ</AppText>
-              <AppText selectable weight="600">{result.time_zone || 'Chưa thiết lập'}</AppText>
-            </View>
-          </View>
-        ) : (
-          <AppText color={COLORS.textSecondary}>Đọc hồ sơ để xem tên hiển thị và múi giờ của bạn.</AppText>
-        )}
-      </View>
-      <AppButton
-        title="Đọc hồ sơ"
-        icon={UserRound}
-        variant="accent"
-        debounceMs={0}
-        disabled={isLoading}
-        onPress={() => { void readProfile(); }}
-      />
-    </AppCard>
   );
 }
 
@@ -358,6 +289,7 @@ function AuthTestForm() {
             {user.email || 'Chưa có email'}
           </AppText>
         </AppCard>
+        <GoalsCard userId={user.id} />
         <ProfileCard userId={user.id} />
         <AppButton
           title="Đăng xuất"

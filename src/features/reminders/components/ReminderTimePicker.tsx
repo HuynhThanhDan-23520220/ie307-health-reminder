@@ -157,6 +157,7 @@ function TimeColumn({ unit, value, layout, onSelect, onMoving }: ColumnProps) {
 }
 
 interface PickerProps {
+  accessibilityLabel?: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
@@ -226,14 +227,14 @@ function TimeDialog({ value, onChange, onClose }: PickerProps & { onClose: () =>
   );
 }
 
-export function ReminderTimePicker({ value, onChange, disabled = false }: PickerProps) {
+export function ReminderTimePicker({ value, onChange, disabled = false, accessibilityLabel = 'Chọn giờ nhắc' }: PickerProps) {
   const [open, setOpen] = useState(false);
   return (
     <View>
       <Pressable
         disabled={disabled}
         accessibilityRole="button"
-        accessibilityLabel="Chọn giờ nhắc"
+        accessibilityLabel={accessibilityLabel}
         accessibilityValue={{ text: value }}
         accessibilityHint="Mở bộ chọn giờ và phút theo định dạng 24 giờ"
         accessibilityState={{ disabled, expanded: open }}

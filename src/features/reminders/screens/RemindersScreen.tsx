@@ -11,7 +11,8 @@ import Trash2 from 'lucide-react-native/icons/trash-2';
 import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
 import { COLORS, FONTS, RADIUS, SPACING, useAppTheme } from '../../../theme';
 import { useAuth } from '../../auth/hooks/useAuth';
-import { DAY_LABELS, ReminderForm, validateReminderForm } from '../components/ReminderForm';
+import { DAY_LABELS, ReminderForm } from '../components/ReminderForm';
+import { validateSchedule, assertWeeklyCapacity, type ReminderOptions } from '../reminder-schema';
 import { TEST_REMINDER_SECONDS } from '../constants';
 import { ReminderEditingContext } from '../reminder-editing-context';
 import {
@@ -33,8 +34,9 @@ import {
 async function loadReminders() {
   const readiness = await ensureNotificationSetup();
   const list = await listReminders();
-  await syncAllSchedules(list); // server là nguồn sự thật → máy đặt lại theo server
-  return { readiness, list };
+  let syncError: string | null = null;
+  try { await syncAllSchedules(list); } catch (e) { syncError = errorText(e, 'Không đồng bộ được lịch nhắc.'); }
+  return { readiness, list, syncError };
 }
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -48,6 +50,7 @@ export const RemindersScreen: React.FC = () => {
   const { responsive, fontsLoaded } = useAppTheme();
   const [items, setItems] = useState<ReminderSchedule[]>([]);
   const [creating, setCreating] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testNotice, setTestNotice] = useState(false);
   const testNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -90,16 +93,18 @@ export const RemindersScreen: React.FC = () => {
   useEffect(() => {
     if (!user) return undefined;
     let active = true;
+    setSyncing(true);
     loadReminders()
-      .then(({ readiness, list }) => {
+      .then(({ readiness, list, syncError }) => {
         if (!active) return;
         setNeedExactAlarm(!readiness.exactAlarm);
         if (!readiness.granted) setMessage('Bạn chưa cho phép thông báo. Hãy bật trong Cài đặt.');
         setItems(list);
+        if (syncError) setMessage(syncError);
       })
       .catch((e: unknown) => {
         if (active) setMessage(errorText(e, 'Không tải được lịch nhắc.'));
-      });
+      }).finally(() => { if (active) setSyncing(false); });
     return () => {
       active = false;
     };
@@ -124,8 +129,9 @@ export const RemindersScreen: React.FC = () => {
   const replaceItem = (updated: ReminderSchedule) =>
     setItems((prev) => prev.map((x) => (x.id === updated.id ? updated : x)).sort(byTime));
 
-  const onCreate = async (time: string, days: number[]) => {
-    const invalid = validateReminderForm(time, days);
+  const onCreate = async (time: string, days: number[], options: ReminderOptions) => {
+    if (syncing) return;
+    const invalid = validateSchedule(time, days, options);
     if (invalid) {
       setMessage(invalid);
       return;
@@ -133,11 +139,13 @@ export const RemindersScreen: React.FC = () => {
     setCreating(true);
     setMessage(null);
     try {
+      const payload = { local_time: `${time}:00`, days_of_week: days, ...options };
+      assertWeeklyCapacity([...items, payload]);
       // Ghi server TRƯỚC, chỉ đặt thông báo khi server xác nhận.
-      const created = await createReminder({ local_time: `${time}:00`, days_of_week: days });
+      const created = await createReminder(payload);
       setItems((prev) => [...prev, created].sort(byTime));
-      await applySchedule(created);
-      setMessage(`Đã tạo lịch ${time}.`);
+      try { await applySchedule(created); setMessage(`Đã tạo lịch ${time}.`); }
+      catch (e) { setMessage(`Đã lưu lịch, nhưng chưa đồng bộ trên máy: ${errorText(e, 'Lỗi lập lịch.')}`); }
     } catch (e) {
       setMessage(errorText(e, 'Không tạo được lịch nhắc.'));
     } finally {
@@ -170,7 +178,7 @@ export const RemindersScreen: React.FC = () => {
    * Server lỗi → trả lại trạng thái cũ và báo lỗi ngay trong thẻ lịch đó.
    */
   const onToggle = async (item: ReminderSchedule) => {
-    if (pending[item.id]) return;
+    if (syncing || pending[item.id]) return;
     const enabled = !item.enabled;
     setPendingFor(item.id, 'toggle');
     setItemMessage(item.id, null);
@@ -178,6 +186,7 @@ export const RemindersScreen: React.FC = () => {
 
     let updated: ReminderSchedule;
     try {
+      if (enabled) assertWeeklyCapacity(items.map(x => x.id === item.id ? { ...x, enabled } : x));
       updated = await updateReminder(item.id, { enabled });
       replaceItem(updated);
     } catch (e) {
@@ -196,7 +205,7 @@ export const RemindersScreen: React.FC = () => {
   };
 
   const onDelete = async (item: ReminderSchedule) => {
-    if (pending[item.id]) return;
+    if (syncing || pending[item.id]) return;
     setPendingFor(item.id, 'delete');
     setItemMessage(item.id, null);
     try {
@@ -209,11 +218,12 @@ export const RemindersScreen: React.FC = () => {
     setItems((prev) => prev.filter((x) => x.id !== item.id));
     if (editingId === item.id) setEditingId(null);
     setPendingFor(item.id, null);
-    await cancelSchedule(item.id).catch(() => undefined);
+    await cancelSchedule(item.id).catch(() => setMessage('Đã xóa trên server, nhưng chưa hủy hết thông báo trên máy. Hãy đồng bộ lại.'));
   };
 
-  const onSaveEdit = async (item: ReminderSchedule, time: string, days: number[]) => {
-    const invalid = validateReminderForm(time, days);
+  const onSaveEdit = async (item: ReminderSchedule, time: string, days: number[], options: ReminderOptions) => {
+    if (syncing) return;
+    const invalid = validateSchedule(time, days, options);
     if (invalid) {
       setItemMessage(item.id, invalid);
       return;
@@ -221,12 +231,14 @@ export const RemindersScreen: React.FC = () => {
     setPendingFor(item.id, 'save');
     setItemMessage(item.id, null);
     try {
-      const updated = await updateReminder(item.id, { local_time: `${time}:00`, days_of_week: days });
+      const payload = { local_time: `${time}:00`, days_of_week: days, ...options };
+      assertWeeklyCapacity(items.map(x => x.id === item.id ? { ...x, ...payload } : x));
+      const updated = await updateReminder(item.id, payload);
       replaceItem(updated);
       setEditingId(null);
       // Hủy lịch cũ rồi đặt theo giờ/ngày mới (tình huống kiểm thử số 3).
-      await applySchedule(updated);
-      setItemMessage(item.id, `Đã cập nhật lịch ${time}.`);
+      try { await applySchedule(updated); setItemMessage(item.id, `Đã cập nhật lịch ${time}.`); }
+      catch (e) { setItemMessage(item.id, `Đã lưu, nhưng chưa đồng bộ: ${errorText(e, 'Lỗi lập lịch.')}`); }
     } catch (e) {
       setItemMessage(item.id, errorText(e, 'Không lưu được thay đổi.'));
     } finally {
@@ -277,8 +289,8 @@ export const RemindersScreen: React.FC = () => {
         initialDays={[1, 2, 3, 4, 5]}
         submitLabel="Lưu lịch nhắc"
         submitIcon={CircleCheck}
-        saving={creating}
-        onSubmit={(time, days) => void onCreate(time, days)}
+        saving={creating || syncing}
+        onSubmit={(time, days, options) => void onCreate(time, days, options)}
         extraActions={
           <AppButton
             title="Nhắc thử sau 10 giây"
@@ -299,6 +311,10 @@ export const RemindersScreen: React.FC = () => {
           {message}
         </AppText>
       )}
+      <AppButton title="Đồng bộ lại lịch nhắc" variant="outline" loading={syncing} disabled={creating || editingId !== null || Object.keys(pending).length > 0} onPress={() => {
+        setSyncing(true);
+        void loadReminders().then(({ list, syncError }) => { setItems(list); setMessage(syncError ?? 'Đã đồng bộ lịch nhắc.'); }).catch(e => setMessage(errorText(e, 'Không đồng bộ được lịch nhắc.'))).finally(() => setSyncing(false));
+      }} />
 
       {items.length > 0 && (
         <AppText variant="subtitle" weight="bold" accessibilityRole="header" style={styles.savedTitle}>
@@ -319,7 +335,7 @@ export const RemindersScreen: React.FC = () => {
             {/* Chạm vào giờ/ngày để sửa nhanh. */}
             <Pressable
               onPress={() => startEdit(item)}
-              disabled={isEditing || !!action}
+              disabled={syncing || isEditing || !!action}
               accessibilityRole="button"
               accessibilityLabel={`Sửa lịch nhắc ${timeLabel}`}
               style={styles.itemHeaderPress}
@@ -356,6 +372,8 @@ export const RemindersScreen: React.FC = () => {
               <AppText variant="bodySmall" color={COLORS.textSecondary} style={styles.daysSummary}>
                 Lặp: {item.days_of_week.map((d) => DAY_LABELS[d - 1]).join(', ')}
               </AppText>
+              <AppText variant="bodySmall">{item.reminder_type === 'water' ? 'Nhắc uống nước' : 'Nhắc vận động'} · {item.schedule_type === 'interval' ? `Đến ${item.end_time?.slice(0, 5)}, mỗi ${item.interval_minutes} phút` : 'Giờ cố định'}</AppText>
+              {item.quiet_start_time && <AppText variant="bodySmall" color={COLORS.textSecondary}>Yên lặng: {item.quiet_start_time.slice(0, 5)} – {item.quiet_end_time?.slice(0, 5)}</AppText>}
             </Pressable>
 
             {isEditing ? (
@@ -366,10 +384,11 @@ export const RemindersScreen: React.FC = () => {
                 <ReminderForm
                   initialTime={timeLabel}
                   initialDays={item.days_of_week}
+                  initialOptions={item}
                   submitLabel="Lưu thay đổi"
                   submitIcon={CircleCheck}
                   saving={action === 'save'}
-                  onSubmit={(time, days) => void onSaveEdit(item, time, days)}
+                  onSubmit={(time, days, options) => void onSaveEdit(item, time, days, options)}
                   onCancel={() => setEditingId(null)}
                 />
               </View>
@@ -385,14 +404,14 @@ export const RemindersScreen: React.FC = () => {
                   icon={Pencil}
                   variant="outline"
                   onPress={() => startEdit(item)}
-                  disabled={!!action}
+                  disabled={syncing || !!action}
                   style={actionStyle}
                 />
                 <AppButton
                   title={item.enabled ? 'Tắt' : 'Bật'}
                   variant="outline"
                   onPress={() => void onToggle(item)}
-                  disabled={!!action && action !== 'toggle'}
+                  disabled={syncing || (!!action && action !== 'toggle')}
                   loading={action === 'toggle'}
                   style={actionStyle}
                 />
@@ -401,7 +420,7 @@ export const RemindersScreen: React.FC = () => {
                   variant="softDanger"
                   icon={Trash2}
                   onPress={() => void onDelete(item)}
-                  disabled={!!action && action !== 'delete'}
+                  disabled={syncing || (!!action && action !== 'delete')}
                   loading={action === 'delete'}
                   style={actionStyle}
                 />

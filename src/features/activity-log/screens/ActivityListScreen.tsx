@@ -7,6 +7,7 @@ import Trash2 from "lucide-react-native/icons/trash-2";
 import { COLORS, RADIUS, SPACING, useAppTheme } from "../../../theme";
 import { Meadow } from "../../../components/common/Meadow";
 import { activityRepo, Activity } from "../activityRepo";
+import { ACTIVITY_TYPE_LABELS, ACTIVITY_SOURCE_LABELS } from "../activitySchema";
 import { formatTime, formatMinutes } from "../../../utils/format";
 
 export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) => void }) {
@@ -140,6 +141,8 @@ export default function ActivityListScreen({ onEdit }: { onEdit?: (a: Activity) 
               </View>
               <AppText variant="title" weight="bold">{item.durationMinutes} phút</AppText>
             </View>
+            <AppText weight="600">{ACTIVITY_TYPE_LABELS[item.activityType]}</AppText>
+            <AppText variant="bodySmall" color={COLORS.textSecondary}>Nguồn: {ACTIVITY_SOURCE_LABELS[item.source]}</AppText>
             {item.note ? <AppText color={COLORS.textSecondary}>{item.note}</AppText> : null}
             <View style={{ flexDirection: "row", gap: SPACING.sm }}>
               <AppButton

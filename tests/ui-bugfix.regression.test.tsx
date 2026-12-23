@@ -13,10 +13,22 @@ import {
   computePickerLayout,
 } from '../src/features/reminders/components/ReminderTimePicker';
 import { RemindersScreen } from '../src/features/reminders/screens/RemindersScreen';
+import { ReminderForm } from '../src/features/reminders/components/ReminderForm';
 import { supabase } from '../src/services/supabase';
 import { LayoutProvider } from '../src/theme';
 
 enableScreens(false);
+
+test('form lịch mới gửi đủ cấu hình và xóa cột không dùng khi đổi về fixed', async () => {
+  const submit = jest.fn();
+  await render(<SafeAreaProvider><LayoutProvider><ReminderForm initialTime="08:00" initialDays={[1, 2]} initialOptions={{ reminder_type: 'water', schedule_type: 'interval', interval_minutes: 120, end_time: '17:00:00', quiet_start_time: '12:00:00', quiet_end_time: '13:00:00' }} submitLabel="Lưu cấu hình" saving={false} onSubmit={submit} /></LayoutProvider></SafeAreaProvider>);
+  expect(screen.getByRole('button', { name: 'Uống nước' }).props.accessibilityState.selected).toBe(true);
+  expect(screen.getByLabelText('Khoảng lặp (phút)')).toHaveDisplayValue('120');
+  await fireEvent.press(screen.getByRole('button', { name: 'Giờ cố định' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Không bật' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu cấu hình' }));
+  expect(submit).toHaveBeenCalledWith('08:00', [1, 2], { reminder_type: 'water', schedule_type: 'fixed', interval_minutes: null, end_time: null, quiet_start_time: null, quiet_end_time: null });
+});
 
 jest.mock('expo-linking', () => ({
   ...jest.requireActual('expo-linking'),
@@ -294,6 +306,12 @@ describe('TEST GROUP B – TIME PICKER (UI-02)', () => {
     expect(insert).toHaveBeenCalledWith({
       local_time: '14:00:00',
       days_of_week: [1, 2, 3, 4, 5, 6],
+      reminder_type: 'activity',
+      schedule_type: 'fixed',
+      end_time: null,
+      interval_minutes: null,
+      quiet_start_time: null,
+      quiet_end_time: null,
     });
   });
 
@@ -650,6 +668,8 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
             <EditActivityScreen
               activity={{
                 id: 'edit-1',
+                activityType: 'stretch',
+                source: 'manual',
                 durationMinutes: 15,
                 occurredAt: '2026-12-13T09:15:00.000Z',
                 note: 'Giãn cơ cổ vai',

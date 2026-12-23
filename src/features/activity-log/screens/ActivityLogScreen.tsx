@@ -7,6 +7,8 @@ import AddActivityScreen from "./AddActivityScreen";
 import EditActivityScreen from "./EditActivityScreen";
 import ActivityListScreen from "./ActivityListScreen";
 import { Activity } from "../activityRepo";
+import { WaterLogScreen } from "../../water-log/WaterLogScreen";
+import { FocusSessionListScreen } from "../../focus-session/FocusSessionListScreen";
 
 export type ActivityLogScreenProps = MainTabScreenProps<"ActivityLogTab">;
 
@@ -19,7 +21,7 @@ type Props = ActivityLogScreenProps & {
 export default function ActivityLogScreen({ navigation, route, editingActivity, onEditingActivityChange, onAddFormDirtyChange }: Props) {
   const prefillMinutes = route.params?.prefillMinutes;
   const prefillKey = JSON.stringify([prefillMinutes, route.params?.activityType, route.params?.quickEntryId]);
-  const [tabState, setTabState] = useState<{ tab: "add" | "list"; prefillKey: string }>(
+  const [tabState, setTabState] = useState<{ tab: "add" | "list" | "water" | "focus"; prefillKey: string }>(
     () => ({ tab: "add", prefillKey }),
   );
   // Khi mở lượt ghi nhanh mới, chọn form ngay trong lần render này.
@@ -30,7 +32,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     });
   }
   const tab = tabState.tab;
-  const setTab = useCallback((nextTab: "add" | "list") => {
+  const setTab = useCallback((nextTab: "add" | "list" | "water" | "focus") => {
     setTabState({ tab: nextTab, prefillKey });
   }, [prefillKey]);
   const [addFormDirty, setAddFormDirty] = useState(false);
@@ -40,7 +42,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   const editing = controlled ? editingActivity : internalEditing;
   const setEditing = onEditingActivityChange ?? setInternalEditing;
 
-  const discardAddForm = useCallback((nextTab: "add" | "list" = "add") => {
+  const discardAddForm = useCallback((nextTab: "add" | "list" | "water" | "focus" = "add") => {
     navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined });
     setAddFormVersion((version) => version + 1);
     setAddFormDirty(false);
@@ -53,10 +55,10 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     onAddFormDirtyChange?.(dirty, discardAddForm);
   }, [discardAddForm, onAddFormDirtyChange]);
 
-  const showActivityList = () => {
+  const showActivityList = (nextTab: "list" | "water" | "focus" = "list") => {
     if (!addFormDirty) {
       Keyboard.dismiss();
-      setTab("list");
+      setTab(nextTab);
       return;
     }
 
@@ -65,7 +67,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
       "Rời form sẽ bỏ nội dung chưa lưu. Bạn muốn tiếp tục không?",
       [
         { text: "Tiếp tục ghi", style: "cancel" },
-        { text: "Bỏ nội dung", style: "destructive", onPress: () => discardAddForm("list") },
+        { text: "Bỏ nội dung", style: "destructive", onPress: () => discardAddForm(nextTab) },
       ],
     );
   };
@@ -132,10 +134,12 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
             <AppButton
               title="Nhật ký hôm nay"
               variant={tab === "list" ? "primary" : "outline"}
-              onPress={showActivityList}
+              onPress={() => showActivityList()}
               style={tabStyle(tab === "list")}
             />
           </View>
+          <AppButton title="Nhật ký nước uống" variant={tab === "water" ? "primary" : "outline"} onPress={() => showActivityList("water")} style={{ marginBottom: SPACING.sm }}/>
+          <AppButton title="Lịch sử tập trung" variant={tab === "focus" ? "primary" : "outline"} onPress={() => showActivityList("focus")} style={{ marginBottom: SPACING.sm }}/>
 
           {tab === "add" ? (
             <AddActivityScreen
@@ -143,6 +147,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
               prefillKey={route.params?.quickEntryId}
               formKey={addFormVersion}
               prefillNote={route.params?.activityType === "stretch" ? "Vươn vai" : route.params?.activityType === "walk" ? "Đi bộ" : undefined}
+              prefillType={route.params?.activityType === "stretch" ? "stretch" : route.params?.activityType === "walk" ? "walk" : route.params?.activityType === "stand" ? "standing" : "other"}
               onDirtyChange={handleAddFormDirtyChange}
               onDone={() => {
                 setAddFormDirty(false);
@@ -151,7 +156,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
                 setTab("list");
               }}
             />
-          ) : (
+          ) : tab === "water" ? <WaterLogScreen/> : tab === "focus" ? <FocusSessionListScreen/> : (
             <ActivityListScreen onEdit={openActivityForEdit} />
           )}
         </View>

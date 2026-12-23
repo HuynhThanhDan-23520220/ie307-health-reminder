@@ -4,10 +4,12 @@ import { Platform } from 'react-native';
 import {
   ACTION_DONE,
   ACTION_SNOOZE,
+  ACTION_WATER_250,
+  ACTION_WATER_500,
   REMINDER_CATEGORY_ID,
   REMINDER_CHANNEL_ID,
   REMINDER_CHANNEL_NAME,
-  SNOOZE_MINUTES,
+  WATER_REMINDER_CATEGORY_ID,
 } from '../constants';
 
 export type NotificationReadiness = {
@@ -68,7 +70,12 @@ export async function ensureNotificationSetup(): Promise<NotificationReadiness> 
   await Notifications.setNotificationCategoryAsync(REMINDER_CATEGORY_ID, [
     // opensAppToForeground: false → bấm nút xử lý ngầm, không mở app.
     { identifier: ACTION_DONE, buttonTitle: '✅ Hoàn thành', options: { opensAppToForeground: false } },
-    { identifier: ACTION_SNOOZE, buttonTitle: `⏰ Hoãn ${SNOOZE_MINUTES} phút`, options: { opensAppToForeground: false } },
+    { identifier: ACTION_SNOOZE, buttonTitle: '⏰ Hoãn', options: { opensAppToForeground: false } },
+  ]);
+  await Notifications.setNotificationCategoryAsync(WATER_REMINDER_CATEGORY_ID, [
+    { identifier: ACTION_WATER_250, buttonTitle: '250 ml', options: { opensAppToForeground: false } },
+    { identifier: ACTION_WATER_500, buttonTitle: '500 ml', options: { opensAppToForeground: false } },
+    { identifier: ACTION_SNOOZE, buttonTitle: '⏰ Hoãn', options: { opensAppToForeground: false } },
   ]);
 
   return { granted, exactAlarm: await isExactAlarmAllowed() };

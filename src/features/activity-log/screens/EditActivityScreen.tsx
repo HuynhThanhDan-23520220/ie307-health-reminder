@@ -9,6 +9,7 @@ export default function EditActivityScreen({ activity, onDone, onCancel }: Props
       key={activity.id}
       submitLabel="Lưu thay đổi"
       initial={{
+        activityType: activity.activityType,
         durationMinutes: activity.durationMinutes,
         occurredAt: new Date(activity.occurredAt),
         note: activity.note ?? "",

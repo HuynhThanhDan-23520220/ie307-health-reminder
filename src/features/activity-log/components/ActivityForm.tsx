@@ -7,9 +7,10 @@ import Timer from "lucide-react-native/icons/timer";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import PencilLine from "lucide-react-native/icons/pencil-line";
 import Check from "lucide-react-native/icons/check";
+import Footprints from "lucide-react-native/icons/footprints";
 import type { LucideIcon } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS, useAppTheme } from "../../../theme";
-import { activitySchema, ActivityInput } from "../activitySchema";
+import { activitySchema, ActivityInput, ACTIVITY_TYPE_LABELS, activityTypeSchema } from "../activitySchema";
 
 const DURATION_CHIPS = [10, 15, 30];
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -196,6 +197,7 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
   const { control, handleSubmit, formState: { errors, isDirty, isSubmitting } } = useForm<ActivityInput>({
     resolver: zodResolver(activitySchema),
     defaultValues: {
+      activityType: initial?.activityType ?? "other",
       durationMinutes: initial?.durationMinutes ?? 30,
       occurredAt: initial?.occurredAt ?? new Date(),
       note: initial?.note ?? "",
@@ -323,6 +325,19 @@ export default function ActivityForm({ initial, submitLabel, onSubmit, onCancel,
           }}
         />
         {errors.durationMinutes && <AppText color={COLORS.danger}>{errors.durationMinutes.message}</AppText>}
+      </AppCard>
+
+      {/* Loại vận động: nguồn ghi nhận được xác định bởi luồng gọi, không nhập trên form. */}
+      <AppCard tone="plain" padding={SPACING.md} style={{ gap: SPACING.sm }}>
+        <FieldHeading icon={Footprints} title="Loại vận động" />
+        <Controller control={control} name="activityType" render={({ field: { value, onChange } }) => (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING.sm }}>
+            {activityTypeSchema.options.map(type => (
+              <Chip key={type} label={ACTIVITY_TYPE_LABELS[type]} selected={value === type} onPress={() => onChange(type)} />
+            ))}
+          </View>
+        )} />
+        {errors.activityType && <AppText color={COLORS.danger}>{errors.activityType.message}</AppText>}
       </AppCard>
 
       {/* Thời điểm */}
