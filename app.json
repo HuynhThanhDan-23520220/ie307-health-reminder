@@ -11,7 +11,8 @@
       [
         "expo-notifications",
         {
-          "enableRemoteNotifications": false
+          "enableRemoteNotifications": false,
+          "sounds": ["./assets/sounds/littlesteps_chime.wav"]
         }
       ],
       [
@@ -20,6 +21,30 @@
           "android": {
             "extraProguardRules": "# [TV4] Giữ class WorkManager/Room khi build release (tránh văng app, xem báo cáo TV4)\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }"
           }
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "groupIdentifier": "group.com.ie307.littlesteps",
+          "widgets": [
+            {
+              "name": "LittleStepsProgress",
+              "displayName": "LittleSteps - Hôm nay",
+              "description": "Tiến độ vận động và uống nước hôm nay",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium"]
+              },
+              "android": {
+                "minWidth": 250,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both"
+              }
+            }
+          ]
         }
       ]
     ],

@@ -1,7 +1,7 @@
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import timezone from 'dayjs/plugin/timezone';
-import { calculateGoalMetrics } from './types/dashboard.types';
+import { calculateGoalMetrics, type DashboardSummaryData } from './types/dashboard.types';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -69,13 +69,22 @@ export function summarizeActivities(rows: ActivityRow[], today: dayjs.Dayjs, zon
 
   let currentStreakDays = 0;
   let longestStreakDays = 0;
+  let bestMonthGoalDays = 0;
   if (goal !== null) {
+    const completedByMonth = new Map<string, number>();
     const threshold = calculateGoalMetrics(0, goal).streakRequiredMinutes;
     let lastDay: number | undefined;
     let length = 0;
     // Đã tách ngày theo múi giờ hồ sơ, Dùng UTC để các ngày liền kề luôn cách nhau một đvi
     for (const date of Array.from(totals.keys()).sort()) {
-      if ((totals.get(date) ?? 0) < threshold) continue;
+      const minutes = totals.get(date) ?? 0;
+      if (minutes >= goal) {
+        const month = date.slice(0, 7);
+        const count = (completedByMonth.get(month) ?? 0) + 1;
+        completedByMonth.set(month, count);
+        bestMonthGoalDays = Math.max(bestMonthGoalDays, count);
+      }
+      if (minutes < threshold) continue;
       const day = Date.parse(date) / 86400000;
       length = lastDay === day - 1 ? length + 1 : 1;
       longestStreakDays = Math.max(longestStreakDays, length);
@@ -88,7 +97,37 @@ export function summarizeActivities(rows: ActivityRow[], today: dayjs.Dayjs, zon
   }
 
   return {
+    todayKey, zone, minutesByDate: totals, bestMonthGoalDays,
     todayMinutes: totals.get(todayKey) ?? 0, completedSessionsToday,
     currentStreakDays, longestStreakDays, weeklyTrend, daysElapsed, weekMinutes, previousWeekMinutes,
+  };
+}
+
+type MonthSource = Pick<DashboardSummaryData,
+  'todayKey' | 'minutesByDate' | 'dailyGoalMinutes' | 'zone'>;
+
+export function dashboardMonth({ todayKey, zone, minutesByDate, dailyGoalMinutes }: MonthSource, offset: number) {
+  // Ngày lịch được giữ riêng với thời điểm UTC để không lệch ngày khi đổi giờ mùa hè.
+  const today = dayjs.utc(todayKey);
+  const first = today.startOf('month').add(Math.min(0, offset), 'month');
+  const next = first.add(1, 'month');
+  const midnight = (day: dayjs.Dayjs) => {
+    const key = day.format('YYYY-MM-DD');
+    return (zone ? dayjs.tz(key + ' 00:00:00', zone) : dayjs(key)).toDate();
+  };
+  const days = Array.from({ length: first.daysInMonth() }, (_, i) => {
+    const date = first.add(i, 'day').format('YYYY-MM-DD');
+    const minutes = date > todayKey ? null : minutesByDate.get(date) ?? 0;
+    return {
+      date, number: i + 1, minutes,
+      complete: minutes !== null && dailyGoalMinutes !== null && minutes >= dailyGoalMinutes,
+    };
+  });
+  return {
+    label: first.format('MM/YYYY'), padding: (first.day() + 6) % 7, days,
+    start: midnight(first), end: midnight(next.isAfter(today) ? today.add(1, 'day') : next),
+    minutes: days.reduce((total, day) => total + (day.minutes ?? 0), 0),
+    activeDays: days.filter(day => day.minutes).length,
+    goalDays: dailyGoalMinutes === null ? null : days.filter(day => day.complete).length,
   };
 }

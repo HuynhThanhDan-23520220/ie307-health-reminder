@@ -2,11 +2,18 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AuthApiError } from '@supabase/supabase-js';
 import App from '../App';
 import { supabase, otpSupabase } from '../src/services/supabase';
+import { readCachedProfilePreferences } from '../src/features/profile/profile.service';
 
 jest.mock('expo-linking', () => ({
   createURL: jest.fn((path: string) => 'littlesteps://' + path),
   getInitialURL: jest.fn(async () => null),
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
+// Đồng bộ ngầm có test riêng (reminder-sync, notification-events); tắt ở đây để log gọn.
+jest.mock('../src/features/reminders/services/reminder-sync', () => ({
+  ...jest.requireActual('../src/features/reminders/services/reminder-sync'),
+  createAutoSync: () => async () => undefined,
 }));
 
 jest.mock('../src/services/supabase', () => ({
@@ -134,9 +141,15 @@ test('mở tab Tài khoản, đọc hồ sơ theo UID và về form đăng nhậ
   jest.mocked(supabase.auth.getSession).mockResolvedValue({
     data: { session: { access_token: 'test-access', refresh_token: 'test-refresh', token_type: 'bearer', expires_in: 3600, user } }, error: null,
   });
-  const eq = jest.fn().mockResolvedValue({ data: [{ user_id: user.id, display_name: 'Hồ sơ thử', time_zone: 'Asia/Ho_Chi_Minh' }], error: null });
+  const profile = { user_id: user.id, display_name: 'Hồ sơ thử', birth_date: null, avatar_url: null,
+    time_zone: 'Asia/Ho_Chi_Minh', focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 5,
+    created_at: '', updated_at: '' };
+  const eq = jest.fn().mockResolvedValue({ data: [profile], error: null });
   const select = jest.fn(() => ({ eq }));
-  (supabase.from as jest.Mock).mockReturnValue({ select });
+  const updateSelect = jest.fn().mockResolvedValue({ data: [{ ...profile, display_name: 'Tên mới', snooze_minutes: 10 }], error: null });
+  const updateEq = jest.fn(() => ({ select: updateSelect }));
+  const update = jest.fn(() => ({ eq: updateEq }));
+  (supabase.from as jest.Mock).mockReturnValue({ select, update });
   jest.mocked(supabase.auth.signOut).mockImplementation(async () => {
     jest.mocked(supabase.auth.onAuthStateChange).mock.calls[0][0]('SIGNED_OUT', null);
     return { error: null };
@@ -144,12 +157,26 @@ test('mở tab Tài khoản, đọc hồ sơ theo UID và về form đăng nhậ
 
   await render(<App />);
   await fireEvent.press(await screen.findByRole('button', { name: /^Tài khoản, tab/ }));
-  await fireEvent.press(await screen.findByRole('button', { name: 'Đọc hồ sơ' }));
   expect(supabase.from).toHaveBeenCalledWith('profiles');
   expect(eq).toHaveBeenCalledWith('user_id', user.id);
   expect(await screen.findByText('Hồ sơ thử')).toBeOnTheScreen();
   expect(screen.getByText('Asia/Ho_Chi_Minh')).toBeOnTheScreen();
   expect(screen.queryByText(/profile-test-user/)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
+  await fireEvent.changeText(screen.getByLabelText('Tên hiển thị'), 'Tên mới');
+  await fireEvent.changeText(screen.getByLabelText('Thời gian hoãn (phút)'), '0');
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu hồ sơ' }));
+  expect(await screen.findByText('Nhập số nguyên từ 1 đến 1440 phút.')).toBeOnTheScreen();
+  expect(update).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText('Thời gian hoãn (phút)'), '10');
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu hồ sơ' }));
+  expect(await screen.findByText('Đã lưu hồ sơ thành công.')).toBeOnTheScreen();
+  expect(update).toHaveBeenCalledWith({ display_name: 'Tên mới', birth_date: null, time_zone: 'Asia/Ho_Chi_Minh',
+    focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 10 });
+  expect(updateEq).toHaveBeenCalledWith('user_id', user.id);
+  expect(screen.getByText('Tên mới')).toBeOnTheScreen();
+  expect(await readCachedProfilePreferences(user.id)).toEqual({ focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 10 });
+  expect(await readCachedProfilePreferences('another-user')).toEqual({ focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 5 });
   await fireEvent.press(screen.getByRole('button', { name: 'Đăng xuất' }));
   expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
   expect(screen.queryByText(/Hồ sơ thử/)).toBeNull();

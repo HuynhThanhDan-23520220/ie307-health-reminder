@@ -11,6 +11,10 @@ export interface DailyTrendItem {
 }
 
 export interface DashboardSummaryData {
+  todayKey: string;
+  zone?: string;
+  minutesByDate: ReadonlyMap<string, number>;
+  bestMonthGoalDays: number;
   userName: string | null;
   todayMinutes: number;
   dailyGoalMinutes: number | null;
@@ -42,17 +46,4 @@ export const calculateGoalMetrics = (todayMinutes: number, dailyGoalMinutes: num
     isStreakMaintainedToday,
     remainingForStreak,
   };
-};
-
-/**
- * Quy tắc nghiệp vụ 2 (Dynamic Recalculation):
- * Tự động tính toán lại mục tiêu nước uống khuyến nghị khi số phút vận động tăng lên
- * (Mỗi 15 phút vận động cộng thêm 150ml nước bù khoáng).
- */
-export const calculateRecommendedWaterMl = (
-  baseWaterGoalMl: number,
-  todayActivityMinutes: number
-): number => {
-  const extraHydrationMl = Math.floor(todayActivityMinutes / 15) * 150;
-  return baseWaterGoalMl + extraHydrationMl;
 };

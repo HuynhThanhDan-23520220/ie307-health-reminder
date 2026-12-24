@@ -11,6 +11,7 @@ import { MainTabParamList } from './navigation.types';
  * Ví dụ URL Deep Link:
  * - littlesteps://home
  * - littlesteps://log?prefillMinutes=5&activityType=stretch
+ * - littlesteps://log?openWaterLog=true   (thông báo nước + Widget: mở thẳng tab Nước uống)
  * - littlesteps://reminders?openCreateModal=true
  */
 export const appLinkingConfig: LinkingOptions<MainTabParamList> = {
@@ -22,6 +23,7 @@ export const appLinkingConfig: LinkingOptions<MainTabParamList> = {
         path: 'log',
         parse: {
           prefillMinutes: (val: string) => Number(val) || 5,
+          openWaterLog: (val: string) => val === 'true',
         },
       },
       RemindersTab: {

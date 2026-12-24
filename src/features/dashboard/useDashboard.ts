@@ -4,7 +4,8 @@ import * as Notifications from 'expo-notifications';
 import { resultNotificationId } from '../reminders/constants';
 import { useFocusEffect } from '@react-navigation/native';
 import { supabase } from '../../services/supabase';
-import { ActivityRow, dashboardDay, summarizeActivities } from './dashboard.metrics';
+import { activityRepo } from '../activity-log/activityRepo';
+import { dashboardDay, summarizeActivities } from './dashboard.metrics';
 import type { DashboardSummaryData } from './types/dashboard.types';
 
 class DashboardError extends Error {}
@@ -19,20 +20,12 @@ async function loadDashboard(userId: string) {
 
   const { today, end, zone } = dashboardDay(profile.data?.time_zone);
   const dailyGoalMinutes = goal.data?.daily_target_minutes ?? null;
-  // Chuỗi dài nhất có thể nằm ngoài hai tuần đang hiển thị. Chỉ đọc thời điểm và số phút.
-  const activities: ActivityRow[] = [];
-  const pageSize = 500;
-  for (;;) {
-    const { data, error, count } = await supabase.from('activities')
-      .select('occurred_at,duration_minutes', { count: 'exact' })
-      .lt('occurred_at', end.toISOString())
-      .order('occurred_at', { ascending: true })
-      .order('id', { ascending: true })
-      .range(activities.length, activities.length + pageSize - 1);
-    if (error) throw new DashboardError('Không đọc được Nhật ký vận động.');
-    if (!data?.length) break;
-    activities.push(...data);
-    if (count !== null ? activities.length >= count : data.length < pageSize) break;
+  // Dùng service của TV3; chỉ tải thời gian và số phút cần cho thống kê.
+  let activities;
+  try {
+    activities = await activityRepo.listForDashboard(end);
+  } catch {
+    throw new DashboardError('Không đọc được Nhật ký vận động.');
   }
   const summary: DashboardSummaryData = {
     userName: profile.data?.display_name?.trim() || null,

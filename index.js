@@ -6,6 +6,7 @@ import App from './App';
 import { REMINDER_ACTION_TASK } from './src/features/reminders/constants';
 import { handleNotificationResponse } from './src/features/reminders/services/notification-actions';
 import { registerForegroundPresentation } from './src/features/reminders/services/notification-setup';
+import { getLittleStepsWidget } from './src/features/widget/widget-native';
 
 /**
  * [TV4] PHẢI đăng ký ở file entry, NGOÀI mọi component, TRƯỚC registerRootComponent,
@@ -31,6 +32,10 @@ if (Platform.OS !== 'web') {
       void handleNotificationResponse(response);
     }
   });
+
+  // [Widget] Đăng ký giao diện widget màn hình chính với hệ điều hành ngay khi app khởi động,
+  // kể cả khi app được đánh thức ngầm. Expo Go không có widget: hàm tự bỏ qua, không lỗi.
+  getLittleStepsWidget();
 }
 
 registerRootComponent(App);

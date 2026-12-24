@@ -12,10 +12,13 @@ import { HeaderHeightContext } from '@react-navigation/elements';
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS, SPACING, useAppTheme } from '../../theme';
+import { ScreenHeading } from './ScreenHeading';
 
 export interface ScreenContainerProps {
   children: React.ReactNode;
   scrollable?: boolean;
+  title?: string;
+  home?: boolean;
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
   /** Tham chiếu tới ScrollView bên trong, để màn hình tự cuộn tới một vị trí (vd. khung sửa lịch nhắc). */
@@ -29,6 +32,8 @@ export interface ScreenContainerProps {
 export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   children,
   scrollable = true,
+  title,
+  home,
   style,
   contentContainerStyle,
   scrollRef,
@@ -50,6 +55,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
         contentContainerStyle,
       ]}
     >
+      {title && <ScreenHeading title={title} home={home} />}
       {children}
     </View>
   );

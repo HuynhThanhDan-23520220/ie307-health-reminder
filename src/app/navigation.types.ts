@@ -25,6 +25,7 @@ export type MainTabParamList = {
         prefillMinutes?: number;
         activityType?: ActivityQuickType;
         quickEntryId?: string;
+        openWaterLog?: boolean;
         fromNotificationId?: string;
       }
     | undefined;

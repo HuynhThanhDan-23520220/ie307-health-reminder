@@ -6,6 +6,9 @@ import { AuthProvider } from '../src/features/auth/providers/AuthProvider';
 import { useAuth } from '../src/features/auth/hooks/useAuth';
 import { supabase, otpSupabase } from '../src/services/supabase';
 import { toAuthOperationError } from '../src/features/auth/services/auth.service';
+import { clearWidgetData } from '../src/features/widget/widget-sync';
+
+jest.mock('../src/features/widget/widget-sync', () => ({ clearWidgetData: jest.fn() }));
 
 jest.mock('expo-linking', () => ({
   createURL: jest.fn((path: string) => 'littlesteps://' + path),
@@ -180,5 +183,26 @@ test('gửi lại mã recovery gọi resetPasswordForEmail, không dùng resend 
 test('lỗi quá giới hạn gửi email dùng thông báo chung', () => {
   expect(toAuthOperationError(new AuthApiError('email rate limit exceeded', 429, 'over_email_send_rate_limit'))).toMatchObject({
     code: 'over_email_send_rate_limit', status: 429, message: 'Đã vượt quá giới hạn gửi email. Vui lòng thử lại sau.',
+  });
+});
+
+describe('[Widget] xóa dữ liệu widget theo phiên đăng nhập', () => {
+  const other: Session = { ...session, user: { ...session.user, id: 'other-user' } };
+
+  test('đăng xuất thì xóa widget; làm mới token cùng tài khoản thì giữ nguyên', async () => {
+    jest.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session }, error: null });
+    await render(<AuthProvider><Probe /></AuthProvider>);
+    await act(() => { emit('TOKEN_REFRESHED', session); });
+    expect(clearWidgetData).not.toHaveBeenCalled();
+    await act(() => { emit('SIGNED_OUT', null); });
+    expect(clearWidgetData).toHaveBeenCalledTimes(1);
+  });
+
+  test('đổi sang tài khoản khác thì xóa số liệu của tài khoản cũ', async () => {
+    await render(<AuthProvider><Probe /></AuthProvider>);
+    await act(() => { emit('SIGNED_IN', session); });
+    expect(clearWidgetData).not.toHaveBeenCalled();
+    await act(() => { emit('SIGNED_IN', other); });
+    expect(clearWidgetData).toHaveBeenCalledTimes(1);
   });
 });

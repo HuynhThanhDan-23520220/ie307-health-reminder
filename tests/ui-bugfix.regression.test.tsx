@@ -1,3 +1,4 @@
+import { journalQuery } from './journalQuery';
 import { NavigationContainer } from '@react-navigation/native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import ReactNative, { Alert, StyleSheet } from 'react-native';
@@ -13,10 +14,26 @@ import {
   computePickerLayout,
 } from '../src/features/reminders/components/ReminderTimePicker';
 import { RemindersScreen } from '../src/features/reminders/screens/RemindersScreen';
+import { ReminderForm } from '../src/features/reminders/components/ReminderForm';
 import { supabase } from '../src/services/supabase';
 import { LayoutProvider } from '../src/theme';
 
 enableScreens(false);
+
+test('form lịch mới gửi đủ cấu hình và xóa cột không dùng khi đổi về fixed', async () => {
+  const submit = jest.fn();
+  await render(<SafeAreaProvider><LayoutProvider><ReminderForm initialTime="08:00" initialDays={[1, 2]} initialOptions={{ reminder_type: 'water', schedule_type: 'interval', interval_minutes: 120, end_time: '17:00:00', quiet_start_time: '12:00:00', quiet_end_time: '13:00:00' }} submitLabel="Lưu cấu hình" saving={false} onSubmit={submit} /></LayoutProvider></SafeAreaProvider>);
+  for (const label of ['Vận động', 'Uống nước', 'Giờ cố định', 'Theo khoảng giờ', 'Không bật', 'Bật giờ yên lặng']) {
+    const option = screen.getByRole('button', { name: label });
+    expect(StyleSheet.flatten(option.props.style)).toMatchObject({ flex: 1, minWidth: 0, minHeight: 48 });
+  }
+  expect(screen.getByRole('button', { name: 'Uống nước' }).props.accessibilityState.selected).toBe(true);
+  expect(screen.getByLabelText('Khoảng lặp (phút)')).toHaveDisplayValue('120');
+  await fireEvent.press(screen.getByRole('button', { name: 'Giờ cố định' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Không bật' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu cấu hình' }));
+  expect(submit).toHaveBeenCalledWith('08:00', [1, 2], { reminder_type: 'water', schedule_type: 'fixed', interval_minutes: null, end_time: null, quiet_start_time: null, quiet_end_time: null });
+});
 
 jest.mock('expo-linking', () => ({
   ...jest.requireActual('expo-linking'),
@@ -36,6 +53,12 @@ jest.mock('expo-crypto', () => {
     randomUUID: () => `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`,
   };
 });
+
+// Đồng bộ ngầm có test riêng (reminder-sync, notification-events); tắt ở đây để log gọn.
+jest.mock('../src/features/reminders/services/reminder-sync', () => ({
+  ...jest.requireActual('../src/features/reminders/services/reminder-sync'),
+  createAutoSync: () => async () => undefined,
+}));
 
 jest.mock('../src/services/supabase', () => ({
   supabase: {
@@ -294,6 +317,12 @@ describe('TEST GROUP B – TIME PICKER (UI-02)', () => {
     expect(insert).toHaveBeenCalledWith({
       local_time: '14:00:00',
       days_of_week: [1, 2, 3, 4, 5, 6],
+      reminder_type: 'activity',
+      schedule_type: 'fixed',
+      end_time: null,
+      interval_minutes: null,
+      quiet_start_time: null,
+      quiet_end_time: null,
     });
   });
 
@@ -550,14 +579,14 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
       void deleteBtn?.onPress?.();
     });
 
-    jest.mocked(supabase.from).mockImplementation(() => ({
-      select: jest.fn(() => ({
-        gte: jest.fn(() => ({
-          lt: jest.fn(() => ({
-            order: jest.fn(async () => ({ data: [...rows], error: null })),
-          })),
+    jest.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: testSession }, error: null });
+    jest.mocked(supabase.from).mockImplementation(table => ({
+      select: () => ({
+        eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
+        ...journalQuery(async (from, to) => ({
+          data: table === 'activities' ? rows.slice(from, to + 1) : [], error: null,
         })),
-      })),
+      }),
       delete: jest.fn(() => ({
         eq: jest.fn((_col: string, id: string) => ({
           select: jest.fn(async () => {
@@ -602,9 +631,9 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
     await fireEvent.changeText(screen.getByLabelText('Thời lượng vận động, đơn vị phút'), '25');
     await fireEvent.changeText(screen.getByPlaceholderText('Ví dụ: đi bộ quanh công viên'), 'Chạy bộ nhẹ');
 
-    // Sang Nhật ký hôm nay và xóa hết bản ghi test
+    // Sang Xem nhật ký và xóa hết bản ghi test
     await act(() => jest.advanceTimersByTimeAsync(601));
-    await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Xem nhật ký' }));
     // Phải xác nhận bỏ bản nháp trước khi chuyển sang danh sách.
     const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ nội dung');
     expect(discard?.onPress).toBeDefined();
@@ -622,17 +651,17 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
     // Quay lại Ghi vận động nhiều lần sau khi xóa: label giờ và nút Đặt về bây giờ vẫn đầy đủ
     for (let i = 0; i < 3; i += 1) {
       await act(() => jest.advanceTimersByTimeAsync(601));
-      await fireEvent.press(screen.getByRole('button', { name: 'Ghi vận động' }));
+      await fireEvent.press(screen.getByRole('tab', { name: 'Ghi vận động' }));
       expect(await screen.findByText('Giờ : Phút (24 giờ)')).toBeOnTheScreen();
       expect(screen.getByRole('button', { name: 'Đặt về bây giờ' })).toBeOnTheScreen();
 
       await act(() => jest.advanceTimersByTimeAsync(601));
-      await fireEvent.press(screen.getByRole('button', { name: 'Nhật ký hôm nay' }));
+      await fireEvent.press(screen.getByRole('tab', { name: 'Xem nhật ký' }));
     }
 
     // Trong form đang nhập: bấm "Đặt về bây giờ" không làm mất thời lượng hoặc ghi chú
     await act(() => jest.advanceTimersByTimeAsync(601));
-    await fireEvent.press(screen.getByRole('button', { name: 'Ghi vận động' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Ghi vận động' }));
     await fireEvent.changeText(await screen.findByLabelText('Thời lượng vận động, đơn vị phút'), '25');
     await fireEvent.changeText(screen.getByPlaceholderText('Ví dụ: đi bộ quanh công viên'), 'Chạy bộ nhẹ');
     await fireEvent.press(screen.getByRole('button', { name: 'Đặt về bây giờ' }));
@@ -650,6 +679,8 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
             <EditActivityScreen
               activity={{
                 id: 'edit-1',
+                activityType: 'stretch',
+                source: 'manual',
                 durationMinutes: 15,
                 occurredAt: '2026-12-13T09:15:00.000Z',
                 note: 'Giãn cơ cổ vai',

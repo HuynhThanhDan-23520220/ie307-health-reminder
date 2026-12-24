@@ -1,44 +1,40 @@
-# GHI CHÉP CÔNG VIỆC & BÀN GIAO CỦA TV1 (BÙI CÔNG DANH)
+# TV1 — Bùi Công Danh · Dashboard LittleSteps
 
-- **Thành viên:** Bùi Công Danh (TV1)
-- **Vai trò:** Thiết kế giao diện trẻ trung (dành cho học sinh, sinh viên & người đi làm), bố cục thích ứng (Responsive), khung điều hướng (Navigation Framework) và màn hình Trang chủ (Dashboard).
-- **Ưu tiên thực hiện:** Khung điều hướng & UI Components dùng chung để TV3–TV4 triển khai đồng nhất.
+## Phạm vi đồ án cuối kỳ
 
----
+Trang chủ dùng các thành phần chung trong `src/components`, màu sắc và kích thước từ `src/theme`. Không cần migration, bảng huy hiệu hay quyền mới. Quy tắc dữ liệu theo mục 5–7 của [DoAn_TrienKhai_db.md](./DoAn_TrienKhai_db.md).
 
-## 1. Danh sách các hạng mục TV1 đã hoàn thành
+| Khu vực | Nguồn và cách tính |
+| --- | --- |
+| Vận động | `activityRepo.listForDashboard` phân trang. Cộng `activities.duration_minutes` theo ngày của `occurred_at`. So sánh tuần từ thứ Hai đến cùng thứ của tuần trước. |
+| Nước uống | Cộng `water_logs.amount_ml` theo `occurred_at`. Chỉ dùng `goals.daily_water_target_ml` làm mục tiêu nước. |
+| Tập trung | Nhóm `focus_sessions` theo `started_at`. Tính riêng số phiên, giây tập trung, giây nghỉ và số lượt nghỉ. Chỉ nhật ký vận động đã ghi mới đóng góp vào số phút vận động. |
+| Lịch tháng | Tái sử dụng tổng phút theo ngày. Ô đậm đánh dấu ngày đạt ít nhất 100% mục tiêu vận động. Ngày tương lai hiển thị dấu gạch. Chỉ tải thêm nước và phiên khi mở tháng, có thể thử lại khi lỗi. |
+| Chuỗi | Tối thiểu 80% mục tiêu, làm tròn lên đến phút. Nếu hôm nay chưa đạt thì vẫn giữ chuỗi đến hết hôm qua. |
 
-1. **Hệ thống Design System & Bố cục thích ứng (`src/theme/`):**
-   - `src/theme/tokens.ts`: Bộ màu trẻ trung, năng động (`Electric Indigo #4F46E5`, `Vibrant Orange #F97316`, `Fresh Emerald #10B981`, `Sky Cyan #0EA5E9`), thang khoảng cách `SPACING`, bo góc `RADIUS` và cỡ chữ `FONT_SIZES`.
-   - `src/theme/LayoutContext.tsx`: Tự động nhận diện kích thước màn hình (`useWindowDimensions`) để tính toán `isSmallScreen`, `isTabletOrLarge`, `useTwoColumnRow`, giúp bố cục tự động co giãn từ điện thoại nhỏ sang điện thoại lớn/tablet mà không bị tràn chữ.
+Dùng `profiles.time_zone`, dự phòng bằng múi giờ thiết bị. Khoảng thống kê bắt đầu lúc 0 giờ ngày đầu tháng và kết thúc trước 0 giờ đầu tháng sau, hoặc trước 0 giờ ngày mai cho tháng hiện tại. Các mốc được chuyển sang UTC khi truy vấn.
 
-2. **Bộ Component dùng chung (`src/components/`):**
-   - `ScreenContainer`: Khung bọc màn hình tích hợp sẵn `SafeAreaView`, `KeyboardAvoidingView` và `ScrollView` thích ứng.
-   - `AppText`: Component hiển thị văn bản đồng bộ theo `FONT_SIZES` và `LayoutContext`.
-   - `AppCard`: Khung thẻ bo góc hiện đại dùng chung cho mọi màn hình.
-   - `AppButton`: Nút bấm có cơ chế chống bấm lặp (`debounceMs = 600ms`) hỗ trợ TV3 và TV4 ngăn người dùng bấm Lưu nhiều lần liên tiếp.
-   - `MedicalDisclaimerBanner`: Khung lưu ý sức khỏe & tuyên bố miễn trừ trách nhiệm y tế.
+Hai mục tiêu độc lập. Khi giá trị là `NULL`, vẫn hiển thị số liệu đã ghi. Lịch, chuỗi và huy hiệu phụ thuộc mục tiêu được tính lại theo mục tiêu vận động hiện tại vì chưa lưu lịch sử mục tiêu.
 
-3. **Khung điều hướng & Deep Linking (`src/app/` — Ưu tiên bàn giao cho TV3 & TV4):**
-   - `src/app/navigation.types.ts`: Định nghĩa `MainTabParamList` gồm 4 tab chính (`HomeTab`, `ActivityLogTab`, `RemindersTab`, `ProfileAuthTab`) kèm kiểu dữ liệu truyền tham số chặt chẽ.
-   - `src/app/linking.ts`: Cấu hình Deep Link (`healthtracker://home`, `healthtracker://log`, `healthtracker://reminders`) hỗ trợ TV4 điều hướng từ Notification Actions hoặc Widget vào thẳng màn hình trong ứng dụng.
-   - `src/app/AppNavigator.tsx`: Khung Bottom Tabs hoàn chỉnh và các Slot tích hợp sẵn cho TV2, TV3, TV4.
+## Huy hiệu
 
-4. **Màn hình Trang chủ (`src/features/dashboard/`):**
-   - `DailyProgressHeroCard`: Hiển thị tổng số phút vận động hôm nay, phần trăm hoàn thành mục tiêu, trạng thái giữ chuỗi Streak ($\ge 80\%$ mục tiêu) và lượng nước khuyến nghị tự động tính lại theo thời gian vận động.
-   - `StreakAndAlertRow`: Hiển thị chuỗi ngày liên tiếp (Streak), số phiên giải lao và banner cảnh báo khi ngồi học/làm việc liên tục vượt ngưỡng.
-   - `QuickNavigationCard`: Cụm nút thao tác nhanh chuyển thẳng sang màn hình Form nhập của TV3 (điền sẵn `prefillMinutes` & `activityType`) hoặc màn hình Lịch nhắc của TV4.
-   - `WeeklyTrendChartCard`: Biểu đồ cột thống kê phong độ vận động 7 ngày trong tuần và so sánh với tuần trước.
+- **Bước đầu tiên** khi có ít nhất một hoạt động.
+- **Kiên trì** khi chuỗi dài nhất đạt 7 ngày.
+- **Thành tích tháng** khi có 20 ngày đạt đủ mục tiêu trong cùng một tháng. Mỗi ngày chỉ tính một lần.
 
----
+## Tích hợp và kiểm thử trên điện thoại
 
-## 2. Hướng dẫn nhanh cho TV3 và TV4 khi ghép code
+1. Đăng nhập, thử đặt riêng từng mục tiêu ở Hồ sơ. Từ Trang chủ mở Nhật ký nước qua `ActivityLogTab` với `openWaterLog: true`.
+2. Đặt 30 phút, ghi 24 phút. Kiểm tra chuỗi và lịch, sau đó ghi thêm 6 phút để ô lịch đổi màu. Kiểm tra lại sau khi sửa hoặc xóa nhật ký.
+3. Ghi nước từ thông báo, kết thúc phiên tập trung và kiểm tra tổng ngày, tháng. Thời gian nghỉ không tự tăng phút vận động.
+4. Mở Tháng, lùi qua tháng 12 của năm trước, quay về tháng hiện tại và kiểm tra nút Tháng sau bị khóa. Đổi tài khoản để kiểm tra dữ liệu cũ được xóa khỏi màn hình.
+5. Kiểm tra bố cục khi tăng cỡ chữ và trên màn hình nhỏ. Thử mất kết nối và dùng nút tải lại.
 
-### Dành cho TV3 (Phụ trách `src/features/activity-log/`):
-- Bọc màn hình bằng `<ScreenContainer>` và dùng `<AppCard>`, `<AppText>`, `<AppButton>` từ `src/components`.
-- Nhận tham số điền sẵn từ Trang chủ hoặc Notification bằng `route.params?.prefillMinutes` và `route.params?.activityType`.
-- Sau khi lưu thành công, có thể gọi `navigation.navigate('HomeTab', { lastLoggedMinutes, lastLoggedWaterMl })` để cập nhật tiến độ Trang chủ.
+TV3 có thể mở `ActivityLogTab` với `prefillMinutes`, `activityType` và `quickEntryId`. TV4 dùng liên kết `littlesteps://log?prefillMinutes=5&activityType=stretch`. Trang chủ tải lại khi nhận focus, khi ứng dụng trở lại foreground và khi sang ngày mới.
 
-### Dành cho TV4 (Phụ trách `src/features/reminders/`):
-- Bọc màn hình bằng `<ScreenContainer>` và dùng `<AppCard>`, `<AppText>`, `<AppButton>` từ `src/components`.
-- Khi người dùng bấm vào thông báo hoặc nút hành động ngoài ứng dụng (Chủ đề 14), có thể mở Deep Link `healthtracker://log?prefillMinutes=5&activityType=stretch` hoặc dùng `navigation.navigate('ActivityLogTab', { prefillMinutes: 5, activityType: 'stretch' })`.
+## Rà soát Nhật ký sức khỏe
+
+- Tab chính gồm Ghi vận động, Ghi nước và Xem nhật ký. Trong Xem nhật ký có Vận động và Tập trung.
+- Ghi nước thủ công có ba nút 100, 200 và 300 ml theo khung TV3. Có thể nhập 250 ml vào ô lượng nước. Các nút trên thông báo dùng cấu hình riêng.
+- Khi mạng chậm, kéo làm mới nhật ký ngày rồi chuyển sang tuần. Kiểm tra danh sách và số lần ghi vẫn thuộc tuần sau khi yêu cầu ngày kết thúc.
+- Khi lưu nước thất bại, bấm Thử lưu nước lại ngay. Kiểm tra chỉ có một dòng được lưu với cùng mã yêu cầu, lượng nước và thời điểm.

@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { useNotificationEvents } from '../src/features/reminders/hooks/useNotificationEvents';
 import { handleNotificationResponse } from '../src/features/reminders/services/notification-actions';
 import { ensureNotificationSetup } from '../src/features/reminders/services/notification-setup';
@@ -16,6 +16,15 @@ jest.mock('../src/features/reminders/services/notification-actions', () => ({
 }));
 jest.mock('../src/features/reminders/services/notification-setup', () => ({
   ensureNotificationSetup: jest.fn(async () => ({ granted: true, exactAlarm: true })),
+}));
+
+const mockFlush = jest.fn(async () => undefined);
+jest.mock('../src/features/reminders/services/pending-records', () => ({
+  flushPendingRecords: () => mockFlush(),
+}));
+const mockAutoSync = jest.fn(async () => undefined);
+jest.mock('../src/features/reminders/services/reminder-sync', () => ({
+  createAutoSync: () => () => mockAutoSync(),
 }));
 
 const response = (actionIdentifier: string) => ({ actionIdentifier }) as Notifications.NotificationResponse;
@@ -61,4 +70,43 @@ test('web không đăng ký thông báo', async () => {
   await renderHook(() => useNotificationEvents());
   expect(ensureNotificationSetup).not.toHaveBeenCalled();
   expect(Notifications.addNotificationResponseReceivedListener).not.toHaveBeenCalled();
+});
+
+
+test('Android: lỗi khởi tạo channel không tạo unhandled rejection khi mở app', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  jest.mocked(ensureNotificationSetup).mockRejectedValueOnce(new Error('setNotificationChannelAsync: NullPointerException'));
+  await renderHook(() => useNotificationEvents());
+  await waitFor(() => expect(warn).toHaveBeenCalledWith(
+    expect.stringContaining('Không khởi tạo được thông báo'),
+    expect.stringContaining('NullPointerException'),
+  ));
+  expect(Notifications.addNotificationResponseReceivedListener).toHaveBeenCalledTimes(1);
+});
+
+test('tự đồng bộ sau khi vào app và mỗi lần app quay lại foreground, dừng khi rời app', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const remove = jest.fn();
+  const listen = jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove } as never);
+  const { unmount } = await renderHook(() => useNotificationEvents());
+  await waitFor(() => expect(mockAutoSync).toHaveBeenCalledTimes(1));
+  const onChange = listen.mock.calls[0][1];
+  expect(mockFlush).toHaveBeenCalledTimes(1);
+  onChange('background');
+  expect(mockAutoSync).toHaveBeenCalledTimes(1);
+  onChange('active');
+  expect(mockFlush).toHaveBeenCalledTimes(2);
+  expect(mockAutoSync).toHaveBeenCalledTimes(2);
+  await unmount();
+  expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test('không đồng bộ nếu chưa khởi tạo được kênh/nút thông báo', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  jest.mocked(ensureNotificationSetup).mockRejectedValueOnce(new Error('channel'));
+  await renderHook(() => useNotificationEvents());
+  await waitFor(() => expect(console.warn).toHaveBeenCalled());
+  expect(mockAutoSync).not.toHaveBeenCalled();
 });

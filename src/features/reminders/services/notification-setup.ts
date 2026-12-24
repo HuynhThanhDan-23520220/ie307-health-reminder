@@ -4,11 +4,16 @@ import { Platform } from 'react-native';
 import {
   ACTION_DONE,
   ACTION_SNOOZE,
+  ACTION_WATER_250,
+  ACTION_WATER_500,
   REMINDER_CATEGORY_ID,
-  REMINDER_CHANNEL_ID,
+  OLD_CHANNEL_IDS,
   REMINDER_CHANNEL_NAME,
-  SNOOZE_MINUTES,
+  REMINDER_SOUND,
+  RESULT_CHANNEL_NAME,
+  WATER_REMINDER_CATEGORY_ID,
 } from '../constants';
+import { getReminderChannelId, getResultChannelId } from './notification-channel';
 
 export type NotificationReadiness = {
   /** Người dùng cho phép hiện thông báo. */
@@ -48,7 +53,32 @@ async function isExactAlarmAllowed() {
  * - Android: tạo channel.
  * - Cả 2 nền tảng: đăng ký category chứa 2 nút Hoàn thành / Hoãn.
  */
-export async function ensureNotificationSetup(): Promise<NotificationReadiness> {
+let setupInFlight: Promise<NotificationReadiness> | null = null;
+
+export function ensureNotificationSetup(): Promise<NotificationReadiness> {
+  if (!setupInFlight) {
+    setupInFlight = performNotificationSetup().finally(() => { setupInFlight = null; });
+  }
+  return setupInFlight;
+}
+
+async function performNotificationSetup(): Promise<NotificationReadiness> {
+  const channelId = getReminderChannelId();
+  if (Platform.OS === 'android' && channelId) {
+    await Notifications.setNotificationChannelAsync(channelId, {
+      name: REMINDER_CHANNEL_NAME,
+      importance: AndroidImportance.HIGH,
+      vibrationPattern: [0, 400, 200, 400, 200, 400],
+      sound: REMINDER_SOUND,
+    });
+    await Notifications.setNotificationChannelAsync(getResultChannelId()!, {
+      name: RESULT_CHANNEL_NAME,
+      importance: AndroidImportance.DEFAULT,
+    });
+    // Kênh cũ dùng tiếng mặc định; xóa để Cài đặt của máy không hiện 2 kênh nhắc.
+    await Promise.all(OLD_CHANNEL_IDS.map((id) => Notifications.deleteNotificationChannelAsync(id).catch(() => undefined)));
+  }
+
   let permission = await Notifications.getPermissionsAsync();
   if (!permission.granted && permission.canAskAgain) {
     permission = await Notifications.requestPermissionsAsync();
@@ -57,18 +87,15 @@ export async function ensureNotificationSetup(): Promise<NotificationReadiness> 
     permission.granted ||
     permission.ios?.status === IosAuthorizationStatus.PROVISIONAL;
 
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
-      name: REMINDER_CHANNEL_NAME,
-      importance: AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 250, 250],
-    });
-  }
-
   await Notifications.setNotificationCategoryAsync(REMINDER_CATEGORY_ID, [
     // opensAppToForeground: false → bấm nút xử lý ngầm, không mở app.
     { identifier: ACTION_DONE, buttonTitle: '✅ Hoàn thành', options: { opensAppToForeground: false } },
-    { identifier: ACTION_SNOOZE, buttonTitle: `⏰ Hoãn ${SNOOZE_MINUTES} phút`, options: { opensAppToForeground: false } },
+    { identifier: ACTION_SNOOZE, buttonTitle: '⏰ Hoãn', options: { opensAppToForeground: false } },
+  ]);
+  await Notifications.setNotificationCategoryAsync(WATER_REMINDER_CATEGORY_ID, [
+    { identifier: ACTION_WATER_250, buttonTitle: '250 ml', options: { opensAppToForeground: false } },
+    { identifier: ACTION_WATER_500, buttonTitle: '500 ml', options: { opensAppToForeground: false } },
+    { identifier: ACTION_SNOOZE, buttonTitle: '⏰ Hoãn', options: { opensAppToForeground: false } },
   ]);
 
   return { granted, exactAlarm: await isExactAlarmAllowed() };
