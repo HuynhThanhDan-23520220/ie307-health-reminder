@@ -5,6 +5,7 @@ import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../../../services/supabase';
 import { readProfile } from '../../profile/profile.service';
 import * as authService from '../services/auth.service';
+import { clearWidgetData } from '../../widget/widget-sync';
 type AuthOperation = 'signIn' | 'signUp' | 'signOut' | 'requestPasswordReset' | 'verifyOtp' | 'resendOtp' | 'cancelOtp' | 'updatePassword';
 type OtpChallenge = { email: string; purpose: authService.OtpPurpose };
 
@@ -60,6 +61,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     let active = true;
     let sessionChanged = false;
+    // Tài khoản đang hiển thị trên widget, để nhận ra khi đổi sang tài khoản khác.
+    let widgetUserId: string | undefined;
     mounted.current = true;
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
@@ -68,6 +71,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
       // Keep this callback synchronous to avoid re-entering the SDK's auth lock.
       // [TV4] Đăng xuất → hủy toàn bộ lời nhắc của tài khoản cũ (tình huống 4).
       if (event === 'SIGNED_OUT' && Platform.OS !== 'web') void cancelAllReminders();
+      // [Widget] Đăng xuất hoặc đổi tài khoản → xóa ngay số liệu của tài khoản cũ trên widget.
+      const nextUserId = nextSession?.user.id;
+      if (event === 'SIGNED_OUT' || (widgetUserId && nextUserId !== widgetUserId)) clearWidgetData();
+      widgetUserId = nextUserId;
       setSession(nextSession);
       setError(null);
       setIsInitializing(false);
@@ -75,6 +82,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     void authService.getSession().then((restoredSession) => {
       if (!active || sessionChanged) return;
+      widgetUserId = restoredSession?.user.id;
       setSession(restoredSession);
       setIsInitializing(false);
     }).catch((restoreError: unknown) => {
