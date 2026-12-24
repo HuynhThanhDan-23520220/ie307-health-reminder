@@ -13,9 +13,11 @@ import { AuthProvider } from './src/features/auth/providers/AuthProvider';
 import { useAuth } from './src/features/auth/hooks/useAuth';
 import { AuthTestScreen } from './src/features/auth/screens/AuthTestScreen';
 import { AppNavigator } from './src/app/AppNavigator';
+import { useWidgetSync } from './src/features/widget/useWidgetSync';
 
 function Root() {
   const { session, isInitializing } = useAuth();
+  useWidgetSync(isInitializing ? undefined : session?.user.id);
   if (isInitializing) return null;
   if (!session) {
     return <AuthTestScreen />;

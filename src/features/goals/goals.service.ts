@@ -1,4 +1,5 @@
 import { supabase } from '../../services/supabase';
+import { requestWidgetRefresh } from '../widget/widget-sync';
 import { toGoalTargets, type GoalTargets, type GoalsFormValues } from './goalsSchema';
 
 const GOAL_COLUMNS = 'user_id,daily_target_minutes,daily_water_target_ml,created_at,updated_at';
@@ -46,5 +47,7 @@ export async function saveGoals(userId: string, values: GoalsFormValues, existin
 
   const goal = getGoal(data, userId, false);
   if (!goal) throw new Error('Không nhận được mục tiêu vừa lưu.');
+  // Mục tiêu đổi thì phần trăm trên widget cũng đổi.
+  void requestWidgetRefresh();
   return goal;
 }

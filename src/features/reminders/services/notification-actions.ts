@@ -15,6 +15,7 @@ import {
 import { getReminderChannelId } from './notification-channel';
 import { scheduleSnooze } from './reminder-scheduler';
 import { waterRepo } from '../../water-log/waterRepo';
+import { requestWidgetRefresh } from '../../widget/widget-sync';
 
 type NotificationData = Record<string, unknown>;
 
@@ -115,6 +116,8 @@ async function handleWaterDone(notificationId: string, ownerId: string, delivere
   }
   await Notifications.dismissNotificationAsync(notificationId);
   await showResult(notificationId, `Đã ghi nhận ${amountMl} ml nước`, 'Xem tiến độ tại Trang chủ.', false, true);
+  // Task nền có thể bị dừng ngay khi hàm trả về: chờ widget cập nhật xong.
+  await requestWidgetRefresh();
   return true;
 }
 
@@ -144,6 +147,8 @@ async function handleDone(notificationId: string, ownerId: string, deliveredAt: 
   if (!error || error.code === '23505') {
     // 23505 = đã ghi trước đó với cùng request_id → coi như thành công, KHÔNG cộng thêm.
     await showResult(notificationId, 'Đã ghi nhận +5 phút vận động 🎉', 'Tiếp tục giữ chuỗi nhé!');
+    // Task nền có thể bị dừng ngay khi hàm trả về: chờ widget cập nhật xong.
+    await requestWidgetRefresh();
     return true;
   }
   // Mất mạng / lỗi khác: KHÔNG báo thành công sai (tình huống 2).

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../../services/supabase';
+import { requestWidgetRefresh } from '../widget/widget-sync';
 import { DEFAULT_PROFILE_PREFERENCES, profileFormSchema, profilePreferencesSchema, type ProfileFormValues, type ProfilePreferences } from './profileSchema';
 
 const PROFILE_COLUMNS = 'user_id,display_name,avatar_url,birth_date,time_zone,focus_duration_minutes,break_duration_minutes,snooze_minutes,created_at,updated_at';
@@ -76,6 +77,8 @@ export async function updateProfile(userId: string, values: ProfileFormValues): 
   const { data, error } = await supabase.from('profiles').update(payload).eq('user_id', userId).select(PROFILE_COLUMNS);
   if (error) throw error;
   const profile = getSingleProfile(data, userId);
+  // Đổi múi giờ có thể đổi "hôm nay" của widget.
+  void requestWidgetRefresh();
   return { profile, cacheSaved: await cachePreferences(profile, revision) };
 }
 

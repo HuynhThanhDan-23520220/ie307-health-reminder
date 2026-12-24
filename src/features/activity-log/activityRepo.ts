@@ -1,4 +1,5 @@
 import { supabase } from "../../services/supabase";
+import { requestWidgetRefresh } from "../widget/widget-sync";
 import { activityTypeSchema, activitySourceSchema, type ActivityInput, type ActivityType, type ActivitySource } from "./activitySchema";
 
 export type Activity = {
@@ -52,6 +53,7 @@ export const activityRepo = {
     });
     // 23505 = trùng request_id: lần trước đã lưu được rồi
     if (error && error.code !== "23505") throw error;
+    void requestWidgetRefresh();
   },
 
   async update(id: string, input: ActivityInput): Promise<void> {
@@ -68,12 +70,14 @@ export const activityRepo = {
       .select("id");
     if (error) throw error;
     if (data?.length !== 1) throw new Error("Không tìm thấy hoạt động để sửa.");
+    void requestWidgetRefresh();
   },
 
   async remove(id: string): Promise<void> {
     const { data, error } = await supabase.from("activities").delete().eq("id", id).select("id");
     if (error) throw error;
     if (data?.length !== 1) throw new Error("Không tìm thấy hoạt động để xóa.");
+    void requestWidgetRefresh();
   },
 
   // Cho TV4: lần vận động gần nhất
