@@ -44,7 +44,8 @@ export function WaterForm({ item, onSaved, onCancel }: { item?: WaterLog; compac
     </View>}
     <AppText weight="600">Lượng nước (ml)</AppText>
     <AppInput accessibilityLabel="Lượng nước (ml)" value={amount} onChangeText={setAmount} keyboardType="number-pad" placeholder="Nhập số ml" editable={!locked} />
-    <AppButton title={pending ? 'Thử lưu nước lại' : item ? 'Lưu sửa nước uống' : 'Lưu nước uống'} loading={saving} onPress={() => void save()} />
+    {/* Thử lại là thao tác mới, không dùng chung thời gian chống bấm lặp với Lưu. */}
+    <AppButton key={pending ? 'retry' : 'save'} title={pending ? 'Thử lưu nước lại' : item ? 'Lưu sửa nước uống' : 'Lưu nước uống'} loading={saving} onPress={() => void save()} />
     {pending && <AppButton title="Bỏ yêu cầu và kiểm tra nhật ký" variant="outline" disabled={saving} onPress={() => { attempt.current = null; setPending(false); setError('Hãy kiểm tra nhật ký trước khi ghi lại để tránh trùng.'); onSaved(); }} />}
     {onCancel && <AppButton title="Hủy ghi nước" variant="outline" disabled={saving} onPress={onCancel} />}
     {!!error && <AppText color={COLORS.danger} accessibilityLiveRegion="polite">{error}</AppText>}

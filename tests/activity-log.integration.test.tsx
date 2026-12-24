@@ -1,3 +1,4 @@
+import { journalQuery } from './journalQuery';
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AppButton } from '../src/components';
@@ -22,15 +23,16 @@ jest.mock('../src/services/supabase', () => ({
   },
 }));
 
-function mockListQuery(resolver: () => Promise<{ data: unknown; error: unknown }>) {
-  const order = jest.fn(resolver);
-  const lt = jest.fn(() => ({ order }));
-  const gte = jest.fn(() => ({ lt }));
-  const select = jest.fn(() => ({ gte }));
-  jest.mocked(supabase.from).mockReturnValue({
-    select,
-  } as unknown as ReturnType<typeof supabase.from>);
-  return order;
+jest.mock('../src/features/auth/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'journal-user' } }),
+}));
+
+function mockListQuery(resolvePage: () => Promise<{ data: unknown; error: unknown }>) {
+  jest.mocked(supabase.from).mockImplementation(table => ({
+    select: () => table === 'profiles'
+      ? { eq: () => ({ maybeSingle: async () => ({ data: { time_zone: 'Asia/Ho_Chi_Minh' }, error: null }) }) }
+      : journalQuery(resolvePage),
+  }) as unknown as ReturnType<typeof supabase.from>);
 }
 
 beforeEach(() => {
@@ -38,6 +40,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.restoreAllMocks();
   jest.useRealTimers();
 });
 
@@ -61,6 +64,30 @@ describe('ActivityListScreen — Loading, Empty, Error và Retry', () => {
     expect(await screen.findByText(/Hôm nay bạn chưa ghi vận động nào/)).toBeOnTheScreen();
   });
 
+  test('kết quả kéo làm mới ngày đến muộn không ghi đè tuần vừa chọn', async () => {
+    let finishRefresh!: () => void;
+    const daily = { items: [], label: '2026-12-24', zone: 'Asia/Ho_Chi_Minh' };
+    const weekly = {
+      ...daily, label: '2026-12-21 – 2026-12-27',
+      items: [{
+        id: 'walk-1', durationMinutes: 15, note: 'Đi bộ hôm qua',
+        occurredAt: '2026-12-23T03:00:00Z', activityType: 'walk' as const, source: 'manual' as const,
+      }],
+    };
+    const list = jest.spyOn(activityRepo, 'listPeriod')
+      .mockResolvedValueOnce(daily)
+      .mockImplementationOnce(() => new Promise(resolve => { finishRefresh = () => resolve(daily); }))
+      .mockResolvedValueOnce(weekly);
+    await render(<LayoutProvider><ActivityListScreen /></LayoutProvider>);
+    await fireEvent(await screen.findByTestId('activity-history'), 'refresh');
+    expect(list).toHaveBeenCalledTimes(2);
+    await fireEvent.press(screen.getByRole('button', { name: 'Tuần' }));
+    expect(await screen.findByText('Đi bộ hôm qua')).toBeOnTheScreen();
+    await act(async () => { finishRefresh(); });
+    expect(screen.getByText('Đi bộ hôm qua')).toBeOnTheScreen();
+    expect(screen.getByText('1 lần ghi')).toBeOnTheScreen();
+  });
+
   test('hiển thị lỗi khi tải thất bại và phục hồi danh sách khi bấm Thử lại', async () => {
     jest.useFakeTimers();
     const order = jest
@@ -79,12 +106,7 @@ describe('ActivityListScreen — Loading, Empty, Error và Retry', () => {
         ],
         error: null,
       });
-    const lt = jest.fn(() => ({ order }));
-    const gte = jest.fn(() => ({ lt }));
-    const select = jest.fn(() => ({ gte }));
-    jest.mocked(supabase.from).mockReturnValue({
-      select,
-    } as unknown as ReturnType<typeof supabase.from>);
+    mockListQuery(order);
 
     await render(
       <LayoutProvider>
@@ -97,7 +119,7 @@ describe('ActivityListScreen — Loading, Empty, Error và Retry', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Thử lại' }));
 
     expect(await screen.findByText('Đi bộ quanh sân')).toBeOnTheScreen();
-    expect(screen.getByText('Đi bộ')).toBeOnTheScreen();
+    expect(screen.getAllByText('Đi bộ')).toHaveLength(2); // Bộ lọc và bản ghi
     expect(screen.getByText('Nguồn: Thông báo')).toBeOnTheScreen();
     expect(screen.getByText('1 lần ghi')).toBeOnTheScreen();
     expect(screen.getAllByText('20 phút')).toHaveLength(2);
@@ -140,13 +162,24 @@ describe('AddActivityScreen & activityRepo — Tình huống 2 & 6 (Mất mạng
     expect(onDone).toHaveBeenCalledWith(15);
   });
 
-  test('activityRepo.create bỏ qua lỗi trùng khóa 23505 nhưng vẫn ném các lỗi khác', async () => {
+  test('activityRepo.create chỉ chấp nhận 23505 khi bản ghi trùng khớp', async () => {
     const input = { durationMinutes: 10, occurredAt: new Date(), note: 'Giãn cơ' };
 
+    const existing = {
+      duration_minutes: 10, occurred_at: input.occurredAt.toISOString(), note: input.note,
+      activity_type: 'other', source: 'manual',
+    };
+    const maybeSingle = jest.fn()
+      .mockResolvedValueOnce({ data: existing, error: null })
+      .mockResolvedValueOnce({ data: { ...existing, duration_minutes: 15 }, error: null });
+    const eq = jest.fn(() => ({ maybeSingle }));
     jest.mocked(supabase.from).mockReturnValue({
       insert: jest.fn().mockResolvedValue({ error: { code: '23505', message: 'duplicate' } }),
+      select: () => ({ eq }),
     } as unknown as ReturnType<typeof supabase.from>);
     await expect(activityRepo.create(input, 'req-1')).resolves.toBeUndefined();
+    expect(eq).toHaveBeenCalledWith('request_id', 'req-1');
+    await expect(activityRepo.create(input, 'req-1')).rejects.toThrow('Mã yêu cầu');
 
     jest.mocked(supabase.from).mockReturnValue({
       insert: jest.fn().mockResolvedValue({ error: { code: '42501', message: 'forbidden' } }),

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { View, FlatList, ActivityIndicator, Alert, Image, Pressable } from "react-native";
 import { AppCard, AppText, AppButton } from "../../../components";
 import Clock from "lucide-react-native/icons/clock";
@@ -15,51 +15,48 @@ import { useAuth } from "../../auth/hooks/useAuth";
 export default function ActivityListScreen({ header, onEdit }: { header?: ReactNode; onEdit?: (a: Activity) => void }) {
   const { responsive } = useAppTheme();
   const { user } = useAuth();
-  const [items, setItems] = useState<Activity[]>([]);
+  const userId = user?.id;
   const [period, setPeriod] = useState<ActivityHistoryPeriod>("day");
   const [periodOffset, setPeriodOffset] = useState(0);
-  const [periodLabel, setPeriodLabel] = useState("");
   const [typeFilter, setTypeFilter] = useState<ActivityType | "all">("all");
-  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    key: string; items: Activity[]; label: string;
+  } | null>(null);
 
-  const load = useCallback(() => {
-    if (!user?.id) {
-      setLoading(false);
-      setError("Đăng nhập để xem nhật ký vận động.");
-      return;
-    }
-    let active = true;
-    void activityRepo.listPeriod(user.id, period, periodOffset)
-      .then(({ items: dayItems, label }) => {
-        if (!active) return;
-        setItems(dayItems);
-        setPeriodLabel(label);
-      })
-      .catch((e) => { if (active) setError(e?.message ?? "Không tải được dữ liệu."); })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      });
-    return () => { active = false; };
-  }, [period, periodOffset, user?.id]);
+  const key = JSON.stringify([userId, period, periodOffset]);
+  const current = result?.key === key ? result : null;
+  const items = current?.items ?? [];
+  const periodLabel = current?.label ?? "";
+  const loading = !!userId && !current;
+  const error = !userId ? "Đăng nhập để xem nhật ký vận động." : current && failure;
 
+  // Kết quả làm mới đến muộn không được ghi đè kỳ hoặc tài khoản mới.
   useEffect(() => {
-    setLoading(true);
-    setItems([]);
-    setPeriodLabel("");
-    setError(null);
-    return load();
-  }, [load]);
+    if (!userId) return;
+    let active = true;
+    void activityRepo.listPeriod(userId, period, periodOffset)
+      .then(({ items, label }) => {
+        if (!active) return;
+        setResult({ key, items, label });
+        setFailure(null);
+      })
+      .catch((e) => {
+        if (!active) return;
+        setResult(previous => previous?.key === key ? previous : { key, items: [], label: "" });
+        setFailure(e?.message ?? "Không tải được dữ liệu.");
+      })
+      .finally(() => { if (active) setRefreshing(false); });
+    return () => { active = false; };
+  }, [key, userId, period, periodOffset, revision]);
 
   const reload = (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    setError(null);
-    load();
+    setRefreshing(isRefresh);
+    if (!isRefresh) setResult(null);
+    setFailure(null);
+    setRevision(value => value + 1);
   };
 
   const visibleItems = typeFilter === "all" ? items : items.filter(item => item.activityType === typeFilter);
@@ -76,7 +73,7 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
         text: "Xóa", style: "destructive",
         onPress: async () => {
           try { await activityRepo.remove(a.id); reload(); }
-          catch (e: any) { setError(e?.message ?? "Không xóa được."); }
+          catch (e: any) { setFailure(e?.message ?? "Không xóa được."); }
         },
       },
     ]);
@@ -93,6 +90,7 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
 
   return (
     <FlatList
+      testID="activity-history"
       style={{ flex: 1 }}
       contentContainerStyle={{ paddingBottom: SPACING.xxxl }}
       showsVerticalScrollIndicator={false}
@@ -178,7 +176,7 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
               width: 12, height: 12, borderRadius: RADIUS.full,
               borderWidth: 2, borderColor: COLORS.emerald, backgroundColor: COLORS.primarySoft,
             }} />
-            {index < items.length - 1 && <View style={{ flex: 1, width: 2, backgroundColor: COLORS.divider }} />}
+            {index < visibleItems.length - 1 && <View style={{ flex: 1, width: 2, backgroundColor: COLORS.divider }} />}
           </View>
           <AppCard padding={SPACING.md} style={{ flex: 1, gap: SPACING.sm }}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING.sm }}>
