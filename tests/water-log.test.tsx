@@ -18,17 +18,22 @@ test('kiểm tra lượng nước, ngày hợp lệ và khoảng ngày theo múi
   expect(range.end.toISOString()).toBe('2026-12-23T17:00:00.000Z');
 });
 
-test('ghi nhanh 250 ml và retry giữ nguyên mã yêu cầu lẫn thời điểm', async () => {
+test.each([100, 200, 300, 250])('ghi %i ml và retry giữ nguyên mã yêu cầu lẫn thời điểm', async amount => {
   const insert = jest.fn().mockResolvedValueOnce({ error: { message: 'offline' } }).mockResolvedValueOnce({ error: null });
   jest.mocked(supabase.from).mockReturnValue({ insert } as unknown as ReturnType<typeof supabase.from>);
   const onSaved = jest.fn();
   await render(<LayoutProvider><WaterForm compact onSaved={onSaved}/></LayoutProvider>);
-  await fireEvent.press(screen.getByRole('button', { name: '+250 ml' }));
+  if (amount === 250) {
+    await fireEvent.changeText(screen.getByLabelText('Lượng nước (ml)'), '250');
+    await fireEvent.press(screen.getByRole('button', { name: 'Lưu nước uống' }));
+  } else {
+    await fireEvent.press(screen.getByRole('button', { name: `+${amount} ml` }));
+  }
   await screen.findByText(/Chưa xác nhận được/);
   expect(onSaved).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Thử lưu nước lại' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-  expect(insert.mock.calls[0][0]).toMatchObject({ amount_ml: 250, source: 'manual', request_id: 'water-request-id' });
+  expect(insert.mock.calls[0][0]).toMatchObject({ amount_ml: amount, source: 'manual', request_id: 'water-request-id' });
   expect(insert.mock.calls[1][0]).toEqual(insert.mock.calls[0][0]);
 });
 

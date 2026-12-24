@@ -1,6 +1,6 @@
 import { LinkingOptions } from '@react-navigation/native';
 import * as Linking from 'expo-linking';
-import { ACTIVITY_LOG_LINK_TABS, MainTabParamList } from './navigation.types';
+import { MainTabParamList } from './navigation.types';
 
 /**
  * ============================================================================
@@ -11,7 +11,7 @@ import { ACTIVITY_LOG_LINK_TABS, MainTabParamList } from './navigation.types';
  * Ví dụ URL Deep Link:
  * - littlesteps://home
  * - littlesteps://log?prefillMinutes=5&activityType=stretch
- * - littlesteps://log?tab=water   (Widget: mở thẳng tab Nước uống)
+ * - littlesteps://log?openWaterLog=true   (thông báo nước + Widget: mở thẳng tab Nước uống)
  * - littlesteps://reminders?openCreateModal=true
  */
 export const appLinkingConfig: LinkingOptions<MainTabParamList> = {
@@ -23,8 +23,7 @@ export const appLinkingConfig: LinkingOptions<MainTabParamList> = {
         path: 'log',
         parse: {
           prefillMinutes: (val: string) => Number(val) || 5,
-          // Chỉ nhận các tab con hợp lệ; giá trị lạ thì bỏ qua (mở form ghi như cũ).
-          tab: (val: string) => (ACTIVITY_LOG_LINK_TABS as readonly string[]).includes(val) ? val : undefined,
+          openWaterLog: (val: string) => val === 'true',
         },
       },
       RemindersTab: {

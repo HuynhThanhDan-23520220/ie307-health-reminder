@@ -1,44 +1,69 @@
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useState } from "react";
-import { View, FlatList, ActivityIndicator, Alert, Image } from "react-native";
+import { useEffect, useState } from "react";
+import { View, FlatList, ActivityIndicator, Alert, Image, Pressable } from "react-native";
 import { AppCard, AppText, AppButton } from "../../../components";
 import Clock from "lucide-react-native/icons/clock";
 import Pencil from "lucide-react-native/icons/pencil";
 import Trash2 from "lucide-react-native/icons/trash-2";
 import { COLORS, RADIUS, SPACING, useAppTheme } from "../../../theme";
 import { Meadow } from "../../../components/common/Meadow";
-import { activityRepo, Activity } from "../activityRepo";
-import { ACTIVITY_TYPE_LABELS, ACTIVITY_SOURCE_LABELS } from "../activitySchema";
+import { activityRepo, Activity, ActivityHistoryPeriod } from "../activityRepo";
+import { ACTIVITY_TYPE_LABELS, ACTIVITY_SOURCE_LABELS, ActivityType, activityTypeSchema } from "../activitySchema";
 import { formatTime, formatMinutes } from "../../../utils/format";
+import { useAuth } from "../../auth/hooks/useAuth";
 
 export default function ActivityListScreen({ header, onEdit }: { header?: ReactNode; onEdit?: (a: Activity) => void }) {
   const { responsive } = useAppTheme();
-  const [items, setItems] = useState<Activity[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const userId = user?.id;
+  const [period, setPeriod] = useState<ActivityHistoryPeriod>("day");
+  const [periodOffset, setPeriodOffset] = useState(0);
+  const [typeFilter, setTypeFilter] = useState<ActivityType | "all">("all");
+  const [revision, setRevision] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    key: string; items: Activity[]; label: string;
+  } | null>(null);
 
-  const load = useCallback(() => {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
-    void activityRepo.list(start, end)
-      .then(setItems)
-      .catch((e) => setError(e?.message ?? "Không tải được dữ liệu."))
-      .finally(() => {
-        setLoading(false);
-        setRefreshing(false);
-      });
-  }, []);
+  const key = JSON.stringify([userId, period, periodOffset]);
+  const current = result?.key === key ? result : null;
+  const items = current?.items ?? [];
+  const periodLabel = current?.label ?? "";
+  const loading = !!userId && !current;
+  const error = !userId ? "Đăng nhập để xem nhật ký vận động." : current && failure;
 
-  useEffect(() => { load(); }, [load]);
+  // Kết quả làm mới đến muộn không được ghi đè kỳ hoặc tài khoản mới.
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void activityRepo.listPeriod(userId, period, periodOffset)
+      .then(({ items, label }) => {
+        if (!active) return;
+        setResult({ key, items, label });
+        setFailure(null);
+      })
+      .catch((e) => {
+        if (!active) return;
+        setResult(previous => previous?.key === key ? previous : { key, items: [], label: "" });
+        setFailure(e?.message ?? "Không tải được dữ liệu.");
+      })
+      .finally(() => { if (active) setRefreshing(false); });
+    return () => { active = false; };
+  }, [key, userId, period, periodOffset, revision]);
 
   const reload = (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    setError(null);
-    load();
+    setRefreshing(isRefresh);
+    if (!isRefresh) setResult(null);
+    setFailure(null);
+    setRevision(value => value + 1);
+  };
+
+  const visibleItems = typeFilter === "all" ? items : items.filter(item => item.activityType === typeFilter);
+  const total = visibleItems.reduce((sum, item) => sum + item.durationMinutes, 0);
+  const changePeriod = (next: ActivityHistoryPeriod) => {
+    setPeriod(next);
+    setPeriodOffset(0);
   };
 
   const confirmRemove = (a: Activity) => {
@@ -48,7 +73,7 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
         text: "Xóa", style: "destructive",
         onPress: async () => {
           try { await activityRepo.remove(a.id); reload(); }
-          catch (e: any) { setError(e?.message ?? "Không xóa được."); }
+          catch (e: any) { setFailure(e?.message ?? "Không xóa được."); }
         },
       },
     ]);
@@ -63,14 +88,13 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
     );
   }
 
-  const total = items.reduce((s, i) => s + i.durationMinutes, 0);
-
   return (
     <FlatList
+      testID="activity-history"
       style={{ flex: 1 }}
       contentContainerStyle={{ paddingBottom: SPACING.xxxl }}
       showsVerticalScrollIndicator={false}
-      data={items}
+      data={visibleItems}
       keyExtractor={(i) => i.id}
       onRefresh={() => reload(true)}
       refreshing={refreshing}
@@ -88,13 +112,13 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
               </View>
               <View style={{ flex: 1, gap: SPACING.xs, marginBottom: SPACING.lg }}>
                 <AppText variant="bodySmall" weight="600" color={COLORS.emerald}>
-                  Vận động hôm nay
+                  {period === "day" && periodOffset === 0 ? "Vận động hôm nay" : `Vận động · ${periodLabel}`}
                 </AppText>
                 <AppText variant="heading" weight="bold" color={COLORS.primary}>
                   {formatMinutes(total)}
                 </AppText>
                 <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>
-                  {items.length} lần ghi
+                  {visibleItems.length} lần ghi
                 </AppText>
               </View>
               <Image
@@ -104,6 +128,30 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
               />
             </AppCard>
           )}
+          <View style={{ gap: SPACING.sm, marginTop: SPACING.sm }}>
+            <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>
+              {period === "day" ? "Lọc theo ngày" : period === "week" ? "Lọc theo tuần" : "Lọc theo tháng"}
+            </AppText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING.xs }}>
+              {(["day", "week", "month"] as const).map(value => <AppButton key={value}
+                title={value === "day" ? "Ngày" : value === "week" ? "Tuần" : "Tháng"}
+                variant={period === value ? "primary" : "outline"} onPress={() => changePeriod(value)} />)}
+            </View>
+            <AppText variant="bodySmall" color={COLORS.textSecondary}>
+              {periodLabel ? (period === "day" ? `Ngày ${periodLabel.slice(8, 10)}/${periodLabel.slice(5, 7)}/${periodLabel.slice(0, 4)}` : periodLabel) : ""}
+            </AppText>
+            <View style={{ flexDirection: "row", gap: SPACING.sm }}>
+              <AppButton title="Trước" variant="outline" onPress={() => setPeriodOffset(value => value - 1)} style={{ flex: 1 }} />
+              <AppButton title="Sau" variant="outline" disabled={periodOffset >= 0} onPress={() => setPeriodOffset(value => Math.min(0, value + 1))} style={{ flex: 1 }} />
+              <AppButton title="Hiện tại" variant="outline" disabled={periodOffset === 0} onPress={() => setPeriodOffset(0)} style={{ flex: 1 }} />
+            </View>
+            <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>Loại vận động</AppText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING.xs }}>
+              <HistoryFilter label="Tất cả" active={typeFilter === "all"} onPress={() => setTypeFilter("all")} />
+              {activityTypeSchema.options.map(value => <HistoryFilter key={value} label={ACTIVITY_TYPE_LABELS[value]}
+                active={typeFilter === value} onPress={() => setTypeFilter(value)} />)}
+            </View>
+          </View>
           {error && (
             <AppCard backgroundColor={COLORS.dangerLight} borderColor={COLORS.danger} style={{ gap: SPACING.sm }}>
               <AppText color={COLORS.danger} weight="600">{error}</AppText>
@@ -115,7 +163,7 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
       ListEmptyComponent={
         !error ? (
           <AppText color={COLORS.textSecondary} align="center" style={{ padding: SPACING.xxl }}>
-            Hôm nay bạn chưa ghi vận động nào.{"\n"}Sang tab Ghi vận động để thêm nhé!
+            {typeFilter !== "all" && items.length > 0 ? "Không có bản ghi thuộc loại này." : period === "day" && periodOffset === 0 ? "Hôm nay bạn chưa ghi vận động nào." : "Khoảng thời gian này chưa có bản ghi vận động."}{"\n"}Sang tab Ghi vận động để thêm nhé!
           </AppText>
         ) : undefined
       }
@@ -128,7 +176,7 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
               width: 12, height: 12, borderRadius: RADIUS.full,
               borderWidth: 2, borderColor: COLORS.emerald, backgroundColor: COLORS.primarySoft,
             }} />
-            {index < items.length - 1 && <View style={{ flex: 1, width: 2, backgroundColor: COLORS.divider }} />}
+            {index < visibleItems.length - 1 && <View style={{ flex: 1, width: 2, backgroundColor: COLORS.divider }} />}
           </View>
           <AppCard padding={SPACING.md} style={{ flex: 1, gap: SPACING.sm }}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING.sm }}>
@@ -168,4 +216,13 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
       )}
     />
   );
+}
+
+function HistoryFilter({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress}
+    style={{ minHeight: 40, justifyContent: "center", borderRadius: RADIUS.full, paddingHorizontal: SPACING.md,
+      borderWidth: 1, borderColor: active ? COLORS.primary : COLORS.divider,
+      backgroundColor: active ? COLORS.primaryLight : COLORS.surface }}>
+    <AppText variant="bodySmall" weight="600" color={active ? COLORS.primary : COLORS.textPrimary}>{label}</AppText>
+  </Pressable>;
 }

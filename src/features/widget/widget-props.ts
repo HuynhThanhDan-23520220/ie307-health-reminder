@@ -7,7 +7,7 @@ export const WIDGET_NAME = 'LittleStepsProgress';
 export const WIDGET_LINKS = {
   home: 'littlesteps://home',
   activity: 'littlesteps://log?prefillMinutes=5',
-  water: 'littlesteps://log?tab=water',
+  water: 'littlesteps://log?openWaterLog=true',
   auth: 'littlesteps://auth',
 } as const;
 

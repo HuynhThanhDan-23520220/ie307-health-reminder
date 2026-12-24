@@ -46,10 +46,22 @@ describe('nhật ký vận động', () => {
     expect(requestWidgetRefresh).toHaveBeenCalledTimes(3);
   });
 
-  test('gửi lại trùng request_id (đã lưu trước đó) vẫn cập nhật widget', async () => {
-    jest.mocked(supabase.from).mockReturnValue(chain({ error: { code: '23505' } }));
+  test('gửi lại trùng request_id (đã lưu trước đó, cùng dữ liệu) vẫn cập nhật widget', async () => {
+    const saved = { duration_minutes: 10, occurred_at: at.toISOString(), note: null, activity_type: 'other', source: 'manual' };
+    jest.mocked(supabase.from)
+      .mockReturnValueOnce(chain({ error: { code: '23505' } }))
+      .mockReturnValueOnce(Object.assign(chain(null), { maybeSingle: async () => ({ data: saved, error: null }) }));
     await activityRepo.create({ durationMinutes: 10, occurredAt: at, note: '' }, 'req-1');
     expect(requestWidgetRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  test('trùng request_id nhưng khác dữ liệu thì báo lỗi, không cập nhật widget', async () => {
+    const other = { duration_minutes: 99, occurred_at: at.toISOString(), note: null, activity_type: 'other', source: 'manual' };
+    jest.mocked(supabase.from)
+      .mockReturnValueOnce(chain({ error: { code: '23505' } }))
+      .mockReturnValueOnce(Object.assign(chain(null), { maybeSingle: async () => ({ data: other, error: null }) }));
+    await expect(activityRepo.create({ durationMinutes: 10, occurredAt: at, note: '' }, 'req-1')).rejects.toBeTruthy();
+    expect(requestWidgetRefresh).not.toHaveBeenCalled();
   });
 
   test('lỗi khi lưu thì không cập nhật widget', async () => {

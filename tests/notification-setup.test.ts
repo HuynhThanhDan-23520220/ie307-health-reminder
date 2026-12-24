@@ -27,7 +27,10 @@ test('Android xin quyền khi cần, tạo channel và đăng ký hai thao tác'
   const result = await ensureNotificationSetup();
   expect(result).toEqual({ granted: true, exactAlarm: true });
   expect(Notifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
-  expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledWith(REMINDER_CHANNEL_ID, expect.any(Object));
+  expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledWith(REMINDER_CHANNEL_ID, expect.objectContaining({ sound: 'littlesteps_chime.wav' }));
+  // Kênh kết quả tách riêng, không dùng chuông dài; kênh cũ được dọn.
+  expect(jest.mocked(Notifications.setNotificationChannelAsync).mock.calls[1]).toEqual(['littlesteps-results', expect.not.objectContaining({ sound: expect.anything() })]);
+  expect(Notifications.deleteNotificationChannelAsync).toHaveBeenCalledWith('breakflow-reminders');
   expect(Notifications.setNotificationCategoryAsync).toHaveBeenCalledWith(
     REMINDER_CATEGORY_ID,
     expect.arrayContaining([
@@ -86,7 +89,7 @@ test('gọi khởi tạo đồng thời chỉ tạo channel và category một l
   await expect(first).rejects.toThrow('Native failure');
   expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledTimes(1);
   await expect(ensureNotificationSetup()).resolves.toEqual({ granted: true, exactAlarm: true });
-  expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledTimes(2);
+  expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledTimes(3);
 });
 
 

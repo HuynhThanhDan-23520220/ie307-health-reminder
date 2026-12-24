@@ -1,3 +1,4 @@
+import { journalQuery } from './journalQuery';
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
@@ -9,6 +10,8 @@ import { AppNavigator } from '../src/app/AppNavigator';
 import { AuthProvider } from '../src/features/auth/providers/AuthProvider';
 import { supabase } from '../src/services/supabase';
 import { LayoutProvider } from '../src/theme';
+import { waterRepo } from '../src/features/water-log/waterRepo';
+import { focusSessionRepo } from '../src/features/focus-session/focusSessionRepo';
 
 // Native screen transitions do not run in Jest; exercise the JS navigation stack.
 enableScreens(false);
@@ -39,6 +42,12 @@ jest.mock('expo-crypto', () => {
 
 // [TV4] AppNavigator giờ nạp màn hình Lịch nhắc → kéo theo Supabase/AsyncStorage (native).
 // Test điều hướng không cần backend nên giả lập client Supabase giống các test Auth.
+// Đồng bộ ngầm có test riêng (reminder-sync, notification-events); tắt ở đây để log gọn.
+jest.mock('../src/features/reminders/services/reminder-sync', () => ({
+  ...jest.requireActual('../src/features/reminders/services/reminder-sync'),
+  createAutoSync: () => async () => undefined,
+}));
+
 jest.mock('../src/services/supabase', () => ({
   supabase: {
     auth: {
@@ -68,7 +77,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-function mockDashboard(minutes: number[], target: number | null = 30, name: string | null = 'Danh') {
+function mockDashboard(minutes: number[], target: number | null = 30, name: string | null = 'Danh', waterTarget: number | null = null) {
   jest.mocked(supabase.auth.getSession).mockResolvedValue({
     data: { session: {
       access_token: 'access', refresh_token: 'refresh', token_type: 'bearer', expires_in: 3600,
@@ -92,20 +101,24 @@ function mockDashboard(minutes: number[], target: number | null = 30, name: stri
   }));
   jest.mocked(supabase.from).mockImplementation((table: string) => {
     if (table === 'focus_sessions') return {
-      insert: focusInsert, select: () => ({ gte: () => ({ lt: () => ({ order: () => ({ order: () => ({ range: async () => ({ data: focusRows, count: focusRows.length, error: null }) }) }) }) }) }),
+      insert: focusInsert,
+      select: () => journalQuery(async () => ({ data: focusRows, count: focusRows.length, error: null })),
     } as unknown as ReturnType<typeof supabase.from>;
     const profile = { display_name: name, time_zone: 'Asia/Ho_Chi_Minh' };
-    const goal = target === null ? null : { daily_target_minutes: target };
+    const goal = target === null && waterTarget === null ? null
+      : { daily_target_minutes: target, daily_water_target_ml: waterTarget };
     return {
       insert,
       select: () => ({
         eq: () => ({ maybeSingle: async () => ({ data: table === 'profiles' ? profile : goal, error: null }) }),
-        gte: () => ({ lt: () => ({ order: async () => ({
-          data: minutes.map((duration_minutes, index) => ({
-            id: String(index), duration_minutes, occurred_at: new Date().toISOString(), note: null,
-          })),
+        ...journalQuery(async (from, to) => ({
+          data: table === 'activities' ? minutes.slice(from, to + 1).map((duration_minutes, index) => ({
+            id: String(from + index), duration_minutes, occurred_at: new Date().toISOString(), note: null,
+            activity_type: 'other', source: 'manual',
+          })) : [],
+          count: table === 'activities' ? minutes.length : 0,
           error: null,
-        }) }) }),
+        })),
         lt: () => ({ order: () => ({ order: () => ({ range }) }) }),
       }),
     } as unknown as ReturnType<typeof supabase.from>;
@@ -128,7 +141,7 @@ test('đổi tab cập nhật tiêu đề và chỉ đánh dấu một mục đa
   await renderDashboard();
   for (const [label, title] of [
     ['Trang chủ', 'LittleSteps'],
-    ['Nhật ký', 'Nhật ký vận động'],
+    ['Nhật ký', 'Nhật ký sức khỏe'],
     ['Lịch nhắc', 'Lịch nhắc'],
     ['Tài khoản', 'Tài khoản'],
     ['Trang chủ', 'LittleSteps'],
@@ -321,7 +334,9 @@ test('hoàn thành lượt nghỉ sau khi trở lại ứng dụng lưu đúng m
     activity_type: 'standing',
     source: 'focus_session',
   }));
-  expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+  // Chỉ hẹn báo hết giờ của từng chặng: tập trung → nghỉ → tập trung tiếp.
+  expect(jest.mocked(Notifications.scheduleNotificationAsync).mock.calls.map(([request]) => request.identifier))
+    .toEqual(['focus:work:tv1', 'focus:rest:tv1', 'focus:work:tv1']);
 });
 
 test('mở lại ứng dụng và thử lại sau mất mạng vẫn dùng cùng mã lượt nghỉ', async () => {
@@ -401,7 +416,7 @@ test('ghi nhanh đi bộ mở lại đúng dữ liệu sau khi chuyển sang dan
     await fireEvent.press(await screen.findByRole('button', { name: 'Đi bộ 15 phút' }));
     expect(await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Đi bộ');
     expect(screen.getByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('15');
-    await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Xem nhật ký' }));
     expect(alert).toHaveBeenLastCalledWith(
       'Bạn đang ghi vận động',
       expect.any(String),
@@ -447,10 +462,11 @@ test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng b
     enabled: true,
   };
   let serverRow = { ...createdRow };
+  const listQuery = jest.fn().mockResolvedValue({ data: [], error: null });
 
   jest.mocked(supabase.from).mockReturnValue({
     select: jest.fn(() => ({
-      order: jest.fn().mockResolvedValue({ data: [], error: null }),
+      order: listQuery,
     })),
     insert: jest.fn(() => ({
       select: jest.fn().mockResolvedValue({ data: [createdRow], error: null }),
@@ -483,7 +499,10 @@ test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng b
 
   await fireEvent.press(await screen.findByRole('button', { name: 'Đặt lịch nhắc' }));
   expect(await screen.findByText('Tạo lịch nhắc mới')).toBeOnTheScreen();
-  expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
+  // Đồng bộ chỉ hủy đúng lịch cũ, không xóa sạch (giữ lượt hoãn và thông báo phiên tập trung).
+  expect(Notifications.cancelAllScheduledNotificationsAsync).not.toHaveBeenCalled();
+  const listCalls = listQuery.mock.calls.length;
+  expect(listCalls).toBeGreaterThan(0);
 
   await fireEvent.press(screen.getByRole('button', { name: 'Nhắc thử sau 10 giây' }));
   expect(await screen.findByText('Sẽ nhắc thử sau 10 giây, hãy ra màn hình chính.')).toBeOnTheScreen();
@@ -493,7 +512,7 @@ test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng b
   // Chuyển sang Trang chủ rồi quay lại Lịch nhắc: không đồng bộ lại toàn bộ lịch
   await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
   await fireEvent.press(screen.getByRole('button', { name: /^Lịch nhắc, tab/ }));
-  expect(Notifications.cancelAllScheduledNotificationsAsync).toHaveBeenCalledTimes(1);
+  expect(listQuery).toHaveBeenCalledTimes(listCalls);
 
   await fireEvent.press(screen.getByRole('button', { name: 'Chọn giờ nhắc' }));
   await fireEvent.press(screen.getByRole('button', { name: '10 giờ' }));
@@ -566,6 +585,44 @@ test('màn hình Lịch nhắc tạo/sửa/bật-tắt/xóa và không đồng b
   await fireEvent.press(screen.getByRole('button', { name: 'Xóa' }));
   expect(screen.queryByText('11:45')).toBeNull();
   expect(screen.queryByText('Lịch đã lưu')).toBeNull();
+});
+
+test('mục tiêu nước độc lập, thiếu 1 ml chưa được làm tròn lên 100%', async () => {
+  mockDashboard([], null, 'Danh', 1500);
+  jest.spyOn(waterRepo, 'list').mockResolvedValue([
+    { id: 'w1', amount_ml: 1499, occurred_at: new Date().toISOString(), source: 'manual' },
+  ]);
+  await renderDashboard();
+  expect(await screen.findByText('Còn 1 ml để đạt mục tiêu.')).toBeOnTheScreen();
+  expect(screen.getByText('Chưa đặt mục tiêu')).toBeOnTheScreen();
+  expect(screen.getByRole('progressbar', { name: 'Tiến độ uống nước' }).props.accessibilityValue.now).toBe(99);
+});
+
+test('xem lịch, huy hiệu, tổng nước và phiên theo tháng, thử lại khi lỗi nước', async () => {
+  jest.setSystemTime(new Date('2026-12-15T03:00:00Z'));
+  mockDashboard([24]);
+  const water = jest.spyOn(waterRepo, 'list').mockResolvedValue([]);
+  const focus = jest.spyOn(focusSessionRepo, 'list').mockResolvedValue([]);
+  await renderDashboard();
+  expect(await screen.findByText('Bước đầu tiên · Đã đạt')).toBeOnTheScreen();
+  water.mockRejectedValueOnce(new Error('offline'));
+  focus.mockResolvedValueOnce([{
+    id: '1', request_id: '2', started_at: '2026-12-02T01:00:00Z', ended_at: '2026-12-02T01:25:00Z',
+    work_duration_seconds: 1200, break_duration_seconds: 300, break_count: 1,
+  }]);
+  await fireEvent.press(screen.getByRole('button', { name: 'Tháng' }));
+  expect(await screen.findByText('Không tải được lượng nước.')).toBeOnTheScreen();
+  expect(screen.getByText('Tập trung · 20 phút (1 phiên)')).toBeOnTheScreen();
+  expect(screen.getByText('24 phút vận động')).toBeOnTheScreen();
+  expect(screen.getByText('1 ngày vận động · 0 ngày đạt mục tiêu')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Tháng sau' })).toBeDisabled();
+  await fireEvent.press(screen.getByText('Tải lại thống kê tháng'));
+  expect(await screen.findByText('Nước uống · 0 ml')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Tháng trước' }));
+  expect(await screen.findByText('Tháng 11/2026')).toBeOnTheScreen();
+  expect(water).toHaveBeenLastCalledWith(new Date('2026-10-31T17:00:00Z'), new Date('2026-11-30T17:00:00Z'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Tuần' }));
+  expect(screen.getByText('Vận động trong tuần')).toBeOnTheScreen();
 });
 
 test('tài khoản chưa có hoạt động và mục tiêu hiển thị dữ liệu trống', async () => {
@@ -796,7 +853,7 @@ test.each(['thêm', 'sửa'])('mở liên kết khi đang %s vận động phả
   await renderDashboard();
   await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
   if (mode === 'sửa') {
-    await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Xem nhật ký' }));
     await fireEvent.press(await screen.findByRole('button', { name: 'Sửa' }));
     expect(await screen.findByText('Sửa vận động')).toBeOnTheScreen();
   }
@@ -829,17 +886,18 @@ test('mở app từ thông báo cũ chỉ chuyển liên kết một lần và x
 });
 
 
-test('nhật ký chỉ hiện ba tab con sau khi mở Nhật ký hôm nay', async () => {
+test('Ghi nước là tab chính, Xem nhật ký có hai tab Vận động và Tập trung', async () => {
   mockDashboard([]);
   await renderDashboard();
   await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
-  expect(screen.queryByRole('tab', { name: 'Nước uống' })).toBeNull();
+  expect(screen.getByRole('tab', { name: 'Ghi vận động', selected: true })).toBeOnTheScreen();
   expect(screen.queryByRole('tab', { name: 'Tập trung' })).toBeNull();
-  await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
+  await fireEvent.press(screen.getByRole('tab', { name: 'Ghi nước' }));
+  expect(await screen.findByRole('tab', { name: 'Ghi nước', selected: true })).toBeOnTheScreen();
+  expect(screen.getByLabelText('Lượng nước (ml)')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Xem nhật ký' }));
   expect(await screen.findByRole('tab', { name: 'Vận động', selected: true })).toBeOnTheScreen();
-  await fireEvent.press(screen.getByRole('tab', { name: 'Nước uống' }));
-  expect(await screen.findByRole('tab', { name: 'Nước uống', selected: true })).toBeOnTheScreen();
-  expect(screen.getByRole('tab', { name: 'Nhật ký hôm nay', selected: true })).toBeOnTheScreen();
+  expect(screen.getByRole('tab', { name: 'Xem nhật ký', selected: true })).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('tab', { name: 'Tập trung' }));
   expect(await screen.findByRole('tab', { name: 'Tập trung', selected: true })).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('tab', { name: 'Ghi vận động' }));
@@ -847,19 +905,19 @@ test('nhật ký chỉ hiện ba tab con sau khi mở Nhật ký hôm nay', asyn
   expect(screen.queryByRole('tab', { name: 'Tập trung' })).toBeNull();
 });
 
-// [Widget] Chạm dòng "Nước uống" trên Widget mở littlesteps://log?tab=water.
+// [Widget] Chạm dòng "Nước uống" trên Widget mở littlesteps://log?openWaterLog=true.
 async function openLink(listen: jest.SpyInstance, url: string) {
   const onUrl = listen.mock.calls.find(([event]) => event === 'url')?.[1];
   if (!onUrl) throw new Error('Chưa đăng ký nhận liên kết');
   await act(async () => { onUrl({ url }); });
 }
 
-test('liên kết Widget tab=water mở thẳng tab Nước uống, rời tab rồi quay lại thì về form ghi', async () => {
+test('liên kết Widget openWaterLog=true mở thẳng tab Nước uống, rời tab rồi quay lại thì về form ghi', async () => {
   mockDashboard([]);
   const listen = jest.spyOn(Linking, 'addEventListener');
   await renderDashboard();
-  await openLink(listen, 'littlesteps://log?tab=water');
-  expect(await screen.findByRole('tab', { name: 'Nước uống', selected: true })).toBeOnTheScreen();
+  await openLink(listen, 'littlesteps://log?openWaterLog=true');
+  expect(await screen.findByRole('tab', { name: 'Ghi nước', selected: true })).toBeOnTheScreen();
 
   await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
   await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
@@ -867,25 +925,25 @@ test('liên kết Widget tab=water mở thẳng tab Nước uống, rời tab r�
 
   // Tự đổi tab rồi chạm Widget lần nữa vẫn chuyển đúng tab Nước uống.
   await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
-  await openLink(listen, 'littlesteps://log?tab=water');
-  expect(await screen.findByRole('tab', { name: 'Nước uống', selected: true })).toBeOnTheScreen();
+  await openLink(listen, 'littlesteps://log?openWaterLog=true');
+  expect(await screen.findByRole('tab', { name: 'Ghi nước', selected: true })).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('tab', { name: 'Ghi vận động' }));
-  await openLink(listen, 'littlesteps://log?tab=water');
-  expect(await screen.findByRole('tab', { name: 'Nước uống', selected: true })).toBeOnTheScreen();
+  await openLink(listen, 'littlesteps://log?openWaterLog=true');
+  expect(await screen.findByRole('tab', { name: 'Ghi nước', selected: true })).toBeOnTheScreen();
 });
 
-test('liên kết Widget tab=water khi đang ghi dở vận động phải hỏi trước khi bỏ nội dung', async () => {
+test('liên kết Widget openWaterLog=true khi đang ghi dở vận động phải hỏi trước khi bỏ nội dung', async () => {
   const { insert } = mockDashboard([]);
   const listen = jest.spyOn(Linking, 'addEventListener');
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await renderDashboard();
   await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
   await fireEvent.changeText(await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên'), 'Bản nháp');
-  await openLink(listen, 'littlesteps://log?tab=water');
+  await openLink(listen, 'littlesteps://log?openWaterLog=true');
   expect(screen.getByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Bản nháp');
   expect(alert.mock.calls[0][0]).toBe('Bạn có vận động chưa lưu');
   const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ nội dung');
   await act(() => { discard?.onPress?.(); });
-  expect(await screen.findByRole('tab', { name: 'Nước uống', selected: true })).toBeOnTheScreen();
+  expect(await screen.findByRole('tab', { name: 'Ghi nước', selected: true })).toBeOnTheScreen();
   expect(insert).not.toHaveBeenCalled();
 });

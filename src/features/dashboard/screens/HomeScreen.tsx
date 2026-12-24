@@ -18,6 +18,8 @@ import { COLORS, SPACING, useAppTheme } from '../../../theme';
 import { DeskSessionCard } from '../components/DeskSessionCard';
 import { DailyProgressHeroCard } from '../components/DailyProgressHeroCard';
 import { WeeklyTrendChartCard } from '../components/WeeklyTrendChartCard';
+import { MonthlyProgressCard } from '../components/MonthlyProgressCard';
+import { AchievementsCard } from '../components/AchievementsCard';
 import { WaterProgressCard } from '../../water-log/WaterProgressCard';
 import { FocusProgressCard } from '../../focus-session/FocusProgressCard';
 
@@ -31,6 +33,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
 function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> & { userId?: string }) {
   const quickEntrySequence = useRef(0);
   const [focusRevision, setFocusRevision] = useState(0);
+  const [monthly, setMonthly] = useState(false);
   const { responsive } = useAppTheme();
   const { state, retry } = useDashboard(userId);
 
@@ -78,7 +81,6 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
           if (navigation.isFocused()) retry();
         }} onFocusSaved={() => setFocusRevision(value => value + 1)} />
       )}
-      {userId && <FocusProgressCard userId={userId} revision={focusRevision}/>}
 
       {state.status === 'loading' && (
         <AppCard tone="mint" style={styles.feedback}>
@@ -93,7 +95,11 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
         </AppCard>
       )}
       {state.status === 'ready' && <DailyProgressHeroCard summary={state.summary} />}
-      {userId && <WaterProgressCard userId={userId} onGoal={() => navigation.navigate('ProfileAuthTab')}/>}
+      {userId && <WaterProgressCard userId={userId}
+        onGoal={() => navigation.navigate('ProfileAuthTab')}
+        onOpenJournal={() => navigation.navigate('ActivityLogTab', { openWaterLog: true })}/>
+      }
+      {userId && <FocusProgressCard userId={userId} revision={focusRevision} />}
       {userId && <AppButton icon={Target} title="Quản lý mục tiêu" variant="outline"
         onPress={() => navigation.navigate('ProfileAuthTab')} />}
 
@@ -119,7 +125,18 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
         </View>
       </View>
 
-      {state.status === 'ready' && <WeeklyTrendChartCard summary={state.summary} />}
+      {state.status === 'ready' && <>
+        <View style={styles.row}>
+          <AppButton title="Tuần" variant={monthly ? 'outline' : 'primary'} style={[styles.column, styles.quickButton]}
+            onPress={() => setMonthly(false)} />
+          <AppButton title="Tháng" variant={monthly ? 'primary' : 'outline'} style={[styles.column, styles.quickButton]}
+            onPress={() => setMonthly(true)} />
+        </View>
+        {monthly
+          ? <MonthlyProgressCard summary={state.summary} revision={focusRevision} />
+          : <WeeklyTrendChartCard summary={state.summary} />}
+        <AchievementsCard summary={state.summary} />
+      </>}
       <MedicalDisclaimerBanner />
     </ScreenContainer>
   );
@@ -137,7 +154,7 @@ const styles = StyleSheet.create({
   feedback: { marginBottom: 0, gap: SPACING.sm },
   quickSection: { gap: SPACING.sm },
   quickGrid: { gap: SPACING.md },
-  row: { flexDirection: 'row' },
+  row: { flexDirection: 'row', gap: SPACING.sm },
   column: { flex: 1 },
   quickButton: { paddingHorizontal: SPACING.sm, borderWidth: 0, minHeight: 58 },
   stretch: { backgroundColor: COLORS.primaryLight },

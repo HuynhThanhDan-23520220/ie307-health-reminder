@@ -9,12 +9,18 @@ import CalendarDays from "lucide-react-native/icons/calendar-days";
 import PencilLine from "lucide-react-native/icons/pencil-line";
 import Check from "lucide-react-native/icons/check";
 import Footprints from "lucide-react-native/icons/footprints";
+import PersonStanding from "lucide-react-native/icons/person-standing";
 import type { LucideIcon } from "lucide-react-native";
 import { COLORS, SPACING, RADIUS, FONTS, useAppTheme } from "../../../theme";
-import { activitySchema, ActivityInput, ACTIVITY_TYPE_LABELS, activityTypeSchema } from "../activitySchema";
+import { activitySchema, ActivityInput, ActivityType, ACTIVITY_TYPE_LABELS, activityTypeSchema } from "../activitySchema";
 
 const DURATION_CHIPS = [10, 15, 30];
 const pad2 = (n: number) => String(n).padStart(2, "0");
+const LIGHT_MOVEMENTS: { title: string; detail: string; minutes: number; type: ActivityType; note: string; icon: LucideIcon }[] = [
+  { title: "Thả lỏng vai", detail: "Kéo nhẹ tay ngang ngực, đổi bên tùy sức.", minutes: 2, type: "stretch", note: "Thả lỏng vai", icon: PersonStanding },
+  { title: "Vươn vai", detail: "Vươn tay lên cao thoải mái rồi thả lỏng.", minutes: 5, type: "stretch", note: "Vươn vai", icon: PersonStanding },
+  { title: "Đi bộ giải lao", detail: "Đi bộ nhẹ trong phòng hoặc hành lang.", minutes: 5, type: "walk", note: "Đi bộ giải lao", icon: Footprints },
+];
 
 type Props = {
   header?: ReactNode;
@@ -193,7 +199,7 @@ export default function ActivityForm({ header, initial, submitLabel, onSubmit, o
   const focusedInput = useRef<TextInputInstance | null>(null);
   const scrollOffset = useRef(0);
   const keyboardTop = useRef<number | null>(null);
-  const { control, handleSubmit, formState: { errors, isDirty, isSubmitting } } = useForm<ActivityInput>({
+  const { control, handleSubmit, setValue, formState: { errors, isDirty, isSubmitting } } = useForm<ActivityInput>({
     resolver: zodResolver(activitySchema),
     defaultValues: {
       activityType: initial?.activityType ?? "other",
@@ -380,6 +386,29 @@ export default function ActivityForm({ header, initial, submitLabel, onSubmit, o
         />
         {errors.note && <AppText color={COLORS.danger}>{errors.note.message}</AppText>}
       </AppCard>
+
+      {!onCancel && <AppCard tone="plain" padding={SPACING.md} style={{ gap: SPACING.sm }}>
+        <FieldHeading icon={PersonStanding} title="Gợi ý vận động nhẹ" />
+        <AppText variant="bodySmall" color={COLORS.textSecondary}>
+          Chọn một gợi ý để điền nhanh vào form. Dừng lại nếu thấy khó chịu.
+        </AppText>
+        {LIGHT_MOVEMENTS.map(({ title, detail, minutes, type, note, icon: Icon }) => (
+          <View key={title} style={{ flexDirection: "row", alignItems: "center", gap: SPACING.sm,
+            borderWidth: 1, borderColor: COLORS.divider, borderRadius: RADIUS.md, padding: SPACING.sm }}>
+            <Icon size={22} color={COLORS.primary} accessible={false} />
+            <View style={{ flex: 1, minWidth: 0, gap: SPACING.xs }}>
+              <AppText weight="600">{title}</AppText>
+              <AppText variant="bodySmall" color={COLORS.textSecondary}>{detail}</AppText>
+            </View>
+            <AppButton title="Chọn" variant="outline" onPress={() => {
+              setValue("activityType", type, { shouldDirty: true });
+              setValue("durationMinutes", minutes, { shouldDirty: true });
+              setValue("note", note, { shouldDirty: true });
+            }} style={{ width: 82, minHeight: 40, flexGrow: 0, flexShrink: 0,
+              paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs }} />
+          </View>
+        ))}
+      </AppCard>}
 
       {submitError && (
         <AppCard backgroundColor={COLORS.dangerLight} borderColor={COLORS.danger}>

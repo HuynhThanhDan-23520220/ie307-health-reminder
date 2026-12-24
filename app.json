@@ -11,7 +11,8 @@
       [
         "expo-notifications",
         {
-          "enableRemoteNotifications": false
+          "enableRemoteNotifications": false,
+          "sounds": ["./assets/sounds/littlesteps_chime.wav"]
         }
       ],
       [

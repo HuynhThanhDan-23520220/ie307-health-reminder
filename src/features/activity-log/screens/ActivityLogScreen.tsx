@@ -20,16 +20,14 @@ type Props = ActivityLogScreenProps & {
 
 export default function ActivityLogScreen({ navigation, route, editingActivity, onEditingActivityChange, onAddFormDirtyChange }: Props) {
   const prefillMinutes = route.params?.prefillMinutes;
-  // Tab con được yêu cầu qua deep link (ví dụ Widget: littlesteps://log?tab=water).
-  const linkTab = route.params?.tab;
-  const prefillKey = JSON.stringify([prefillMinutes, route.params?.activityType, route.params?.quickEntryId, linkTab]);
+  const prefillKey = JSON.stringify([prefillMinutes, route.params?.activityType, route.params?.quickEntryId, route.params?.openWaterLog]);
   const [tabState, setTabState] = useState<{ tab: "add" | "list" | "water" | "focus"; prefillKey: string }>(
-    () => ({ tab: prefillMinutes === undefined && linkTab ? linkTab : "add", prefillKey }),
+    () => ({ tab: route.params?.openWaterLog ? "water" : "add", prefillKey }),
   );
-  // Khi mở lượt ghi nhanh mới hoặc deep link tới tab con, chọn đúng tab ngay trong lần render này.
+  // Khi mở lượt ghi nhanh mới, chọn form ngay trong lần render này.
   if (tabState.prefillKey !== prefillKey) {
     setTabState({
-      tab: prefillMinutes !== undefined ? "add" : linkTab ?? tabState.tab,
+      tab: route.params?.openWaterLog ? "water" : prefillMinutes !== undefined ? "add" : tabState.tab,
       prefillKey,
     });
   }
@@ -44,15 +42,17 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   const editing = controlled ? editingActivity : internalEditing;
   const setEditing = onEditingActivityChange ?? setInternalEditing;
 
-  // Người dùng tự đổi tab thì bỏ tab con do deep link yêu cầu, để lần chạm Widget sau
-  // (cùng link) vẫn được nhận là yêu cầu mới và chuyển đúng tab.
+  // Người dùng tự đổi tab thì bỏ yêu cầu mở tab Nước của deep link (Widget/thông báo), để lần
+  // chạm sau với cùng link vẫn được nhận là yêu cầu mới và chuyển đúng tab, kể cả khi màn hình
+  // đang mở sẵn (lúc đó sự kiện focus không chạy nên tham số không tự được xóa).
+  const openWaterLog = route.params?.openWaterLog;
   const chooseTab = useCallback((nextTab: "add" | "list" | "water" | "focus") => {
-    if (linkTab !== undefined) navigation.setParams({ tab: undefined });
+    if (openWaterLog) navigation.setParams({ openWaterLog: undefined });
     setTab(nextTab);
-  }, [linkTab, navigation, setTab]);
+  }, [openWaterLog, navigation, setTab]);
 
   const discardAddForm = useCallback((nextTab: "add" | "list" | "water" | "focus" = "add") => {
-    navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined, tab: undefined });
+    navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined, openWaterLog: undefined });
     setAddFormVersion((version) => version + 1);
     setAddFormDirty(false);
     onAddFormDirtyChange?.(false);
@@ -92,17 +92,16 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   };
 
   useEffect(() => {
-    // Mở tab Nhật ký: mặc định vào form ghi, trừ khi deep link (Widget) yêu cầu tab con.
-    const unsubscribeFocus = navigation.addListener("focus", () => setTab(linkTab ?? "add"));
-    // Rời tab thì bỏ yêu cầu của deep link, lần sau mở bình thường vẫn vào form ghi.
-    const unsubscribeBlur = navigation.addListener("blur", () => {
-      if (linkTab !== undefined) navigation.setParams({ tab: undefined });
+    const unsubscribe = navigation.addListener("focus", () => {
+      if (route.params?.openWaterLog) {
+        setTab("water");
+        navigation.setParams({ openWaterLog: undefined });
+      } else {
+        setTab("add");
+      }
     });
-    return () => {
-      unsubscribeFocus();
-      unsubscribeBlur();
-    };
-  }, [linkTab, navigation, setTab]);
+    return unsubscribe;
+  }, [navigation, route.params?.openWaterLog, setTab]);
 
   const selector = (label: string, active: boolean, onPress: () => void, compact = false) => (
     <Pressable
@@ -121,15 +120,15 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   );
   const header = (
     <View style={{ gap: SPACING.sm, marginBottom: SPACING.md }}>
-      <ScreenHeading title="Nhật ký vận động" />
+      <ScreenHeading title="Nhật ký sức khỏe" />
       <View style={{ flexDirection: "row", padding: SPACING.xs, backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.xl }}>
         {selector("Ghi vận động", tab === "add", showActivityEntry)}
-        {selector("Nhật ký hôm nay", tab !== "add", () => showActivityList())}
+        {selector("Ghi nước", tab === "water", () => showActivityList("water"))}
+        {selector("Xem nhật ký", tab === "list" || tab === "focus", () => showActivityList())}
       </View>
-      {tab !== "add" && (
+      {(tab === "list" || tab === "focus") && (
         <View style={{ flexDirection: "row", gap: SPACING.xs, padding: SPACING.xs, backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.lg }}>
           {selector("Vận động", tab === "list", () => showActivityList("list"), true)}
-          {selector("Nước uống", tab === "water", () => showActivityList("water"), true)}
           {selector("Tập trung", tab === "focus", () => showActivityList("focus"), true)}
         </View>
       )}
@@ -140,7 +139,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     <ScreenContainer scrollable={false} contentContainerStyle={{ flex: 1, minHeight: 0 }}>
       {editing ? (
         <EditActivityScreen
-          header={<View style={{ marginBottom: SPACING.md }}><ScreenHeading title="Nhật ký vận động" /><AppText variant="heading" weight="bold" accessibilityRole="header">Sửa vận động</AppText></View>}
+          header={<View style={{ marginBottom: SPACING.md }}><ScreenHeading title="Nhật ký sức khỏe" /><AppText variant="heading" weight="bold" accessibilityRole="header">Sửa vận động</AppText></View>}
           activity={editing}
           onDone={() => { setEditing(null); setTab("list"); }}
           onCancel={() => setEditing(null)}

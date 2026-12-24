@@ -1,10 +1,16 @@
 import dayjs from 'dayjs';
+import { z } from 'zod';
 import { supabase } from '../../services/supabase';
 import { dashboardDay } from '../dashboard/dashboard.metrics';
 import { focusSessionSchema, type FocusPayload } from './focusSessionSchema';
 
 export type FocusSessionRow = FocusPayload & { id: string };
 const columns = 'id,started_at,ended_at,work_duration_seconds,break_duration_seconds,break_count,request_id';
+const focusUpdateSchema = z.object({
+  work_duration_seconds: z.number().int().min(0).max(2147483647),
+  break_duration_seconds: z.number().int().min(0).max(2147483647),
+  break_count: z.number().int().min(0).max(2147483647),
+});
 
 export const focusSessionRepo = {
   async create(input: FocusPayload) {
@@ -38,6 +44,16 @@ export const focusSessionRepo = {
     const { data, error } = await supabase.from('focus_sessions').delete().eq('id', id).select('id');
     if (error) throw error;
     if (data?.length !== 1) throw new Error('Không tìm thấy phiên tập trung.');
+  },
+  async update(id: string, input: z.input<typeof focusUpdateSchema>, elapsedSeconds: number) {
+    const values = focusUpdateSchema.parse(input);
+    if (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 0 ||
+      values.work_duration_seconds + values.break_duration_seconds > elapsedSeconds) {
+      throw new Error('Tổng thời gian tập trung và nghỉ không thể dài hơn khoảng thời gian của phiên.');
+    }
+    const { data, error } = await supabase.from('focus_sessions').update(values).eq('id', id).select('id');
+    if (error) throw error;
+    if (data?.length !== 1) throw new Error('Không tìm thấy phiên tập trung để sửa.');
   },
 };
 

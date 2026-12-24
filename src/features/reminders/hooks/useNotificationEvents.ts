@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as ExpoLinking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
 import { handleNotificationResponse } from '../services/notification-actions';
 import { ensureNotificationSetup } from '../services/notification-setup';
+import { flushPendingRecords } from '../services/pending-records';
+import { createAutoSync } from '../services/reminder-sync';
 
 /**
  * Đổi deep link `littlesteps://log?...` sang URL đúng với môi trường đang chạy:
@@ -26,13 +28,37 @@ async function openFromResponse(response: Notifications.NotificationResponse) {
 /**
  * Gắn 1 lần ở cấp cao nhất (trong AppNavigator).
  * - Xin quyền, tạo channel/category.
+ * - Đồng bộ lịch nhắc từ Supabase khi đăng nhập/mở app và mỗi lần quay lại app.
  * - Mở đúng màn hình khi người dùng chạm vào thông báo (kể cả khi app đang tắt hẳn).
  */
 export function useNotificationEvents() {
   useEffect(() => {
     if (Platform.OS === 'web') return undefined; // expo-notifications không hỗ trợ lịch nhắc trên web
-    void ensureNotificationSetup().catch(error => {
+    // AppNavigator chỉ hiện sau khi đăng nhập và tạo mới theo từng tài khoản → chạy ở đây là đúng lúc.
+    const autoSync = createAutoSync();
+    let ready = false;
+    let active = true;
+    void ensureNotificationSetup().then(() => {
+      if (!active) return;
+      ready = true;
+      void autoSync();
+    }).catch(error => {
       console.warn("Không khởi tạo được thông báo trên thiết bị:", error instanceof Error ? error.message : String(error));
+    });
+
+    // Lần bấm Hoàn thành lúc app ở nền có thể chưa gửi được → gửi tiếp ngay khi vào lại app.
+    const flush = () => void flushPendingRecords().catch(error => console.warn('Chưa gửi được bản ghi chờ:', error));
+    flush();
+
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      flush();
+      if (ready) void autoSync();
+    });
+
+    // [TV3] Lịch nước theo khoảng chỉ đặt trước một số lần → mỗi lần nhận thì bổ sung các lần sau.
+    const received = Notifications.addNotificationReceivedListener(({ request }) => {
+      if (request.content.data?.reminderType === 'water' && ready) void autoSync();
     });
 
     // App bị tắt hẳn → người dùng chạm thông báo → app mở lên.
@@ -45,6 +71,11 @@ export function useNotificationEvents() {
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
       void openFromResponse(response).catch(error => console.warn("Không mở được thông báo:", error));
     });
-    return () => subscription.remove();
+    return () => {
+      active = false;
+      appState.remove();
+      received.remove();
+      subscription.remove();
+    };
   }, []);
 }

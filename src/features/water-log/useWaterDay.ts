@@ -9,12 +9,17 @@ export function useWaterDay(userId: string, offset = 0) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const version = useRef(0);
+  const loadedOffset = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reload = useCallback(function load() {
     const current = ++version.current;
     clearTimeout(timer.current);
+    // Giữ thanh tiến độ hiện tại trong lúc làm mới cùng một ngày để animation đi từ mức cũ lên mức mới.
+    if (loadedOffset.current !== offset) {
+      loadedOffset.current = offset;
+      setData(null);
+    }
     setLoading(true);
-    setData(null);
     setError('');
     void readWaterDay(userId, offset).then(result => {
       if (current !== version.current) return;
