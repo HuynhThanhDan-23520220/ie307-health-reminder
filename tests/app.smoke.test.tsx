@@ -846,3 +846,46 @@ test('nhật ký chỉ hiện ba tab con sau khi mở Nhật ký hôm nay', asyn
   expect(await screen.findByRole('tab', { name: 'Ghi vận động', selected: true })).toBeOnTheScreen();
   expect(screen.queryByRole('tab', { name: 'Tập trung' })).toBeNull();
 });
+
+// [Widget] Chạm dòng "Nước uống" trên Widget mở littlesteps://log?tab=water.
+async function openLink(listen: jest.SpyInstance, url: string) {
+  const onUrl = listen.mock.calls.find(([event]) => event === 'url')?.[1];
+  if (!onUrl) throw new Error('Chưa đăng ký nhận liên kết');
+  await act(async () => { onUrl({ url }); });
+}
+
+test('liên kết Widget tab=water mở thẳng tab Nước uống, rời tab rồi quay lại thì về form ghi', async () => {
+  mockDashboard([]);
+  const listen = jest.spyOn(Linking, 'addEventListener');
+  await renderDashboard();
+  await openLink(listen, 'littlesteps://log?tab=water');
+  expect(await screen.findByRole('tab', { name: 'Nước uống', selected: true })).toBeOnTheScreen();
+
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
+  expect(await screen.findByRole('tab', { name: 'Ghi vận động', selected: true })).toBeOnTheScreen();
+
+  // Tự đổi tab rồi chạm Widget lần nữa vẫn chuyển đúng tab Nước uống.
+  await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
+  await openLink(listen, 'littlesteps://log?tab=water');
+  expect(await screen.findByRole('tab', { name: 'Nước uống', selected: true })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Ghi vận động' }));
+  await openLink(listen, 'littlesteps://log?tab=water');
+  expect(await screen.findByRole('tab', { name: 'Nước uống', selected: true })).toBeOnTheScreen();
+});
+
+test('liên kết Widget tab=water khi đang ghi dở vận động phải hỏi trước khi bỏ nội dung', async () => {
+  const { insert } = mockDashboard([]);
+  const listen = jest.spyOn(Linking, 'addEventListener');
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await renderDashboard();
+  await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
+  await fireEvent.changeText(await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên'), 'Bản nháp');
+  await openLink(listen, 'littlesteps://log?tab=water');
+  expect(screen.getByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Bản nháp');
+  expect(alert.mock.calls[0][0]).toBe('Bạn có vận động chưa lưu');
+  const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ nội dung');
+  await act(() => { discard?.onPress?.(); });
+  expect(await screen.findByRole('tab', { name: 'Nước uống', selected: true })).toBeOnTheScreen();
+  expect(insert).not.toHaveBeenCalled();
+});

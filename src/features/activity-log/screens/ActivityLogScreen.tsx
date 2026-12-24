@@ -20,14 +20,16 @@ type Props = ActivityLogScreenProps & {
 
 export default function ActivityLogScreen({ navigation, route, editingActivity, onEditingActivityChange, onAddFormDirtyChange }: Props) {
   const prefillMinutes = route.params?.prefillMinutes;
-  const prefillKey = JSON.stringify([prefillMinutes, route.params?.activityType, route.params?.quickEntryId]);
+  // Tab con được yêu cầu qua deep link (ví dụ Widget: littlesteps://log?tab=water).
+  const linkTab = route.params?.tab;
+  const prefillKey = JSON.stringify([prefillMinutes, route.params?.activityType, route.params?.quickEntryId, linkTab]);
   const [tabState, setTabState] = useState<{ tab: "add" | "list" | "water" | "focus"; prefillKey: string }>(
-    () => ({ tab: "add", prefillKey }),
+    () => ({ tab: prefillMinutes === undefined && linkTab ? linkTab : "add", prefillKey }),
   );
-  // Khi mở lượt ghi nhanh mới, chọn form ngay trong lần render này.
+  // Khi mở lượt ghi nhanh mới hoặc deep link tới tab con, chọn đúng tab ngay trong lần render này.
   if (tabState.prefillKey !== prefillKey) {
     setTabState({
-      tab: prefillMinutes !== undefined ? "add" : tabState.tab,
+      tab: prefillMinutes !== undefined ? "add" : linkTab ?? tabState.tab,
       prefillKey,
     });
   }
@@ -42,8 +44,15 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   const editing = controlled ? editingActivity : internalEditing;
   const setEditing = onEditingActivityChange ?? setInternalEditing;
 
+  // Người dùng tự đổi tab thì bỏ tab con do deep link yêu cầu, để lần chạm Widget sau
+  // (cùng link) vẫn được nhận là yêu cầu mới và chuyển đúng tab.
+  const chooseTab = useCallback((nextTab: "add" | "list" | "water" | "focus") => {
+    if (linkTab !== undefined) navigation.setParams({ tab: undefined });
+    setTab(nextTab);
+  }, [linkTab, navigation, setTab]);
+
   const discardAddForm = useCallback((nextTab: "add" | "list" | "water" | "focus" = "add") => {
-    navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined });
+    navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined, tab: undefined });
     setAddFormVersion((version) => version + 1);
     setAddFormDirty(false);
     onAddFormDirtyChange?.(false);
@@ -58,7 +67,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   const showActivityList = (nextTab: "list" | "water" | "focus" = "list") => {
     if (!addFormDirty) {
       Keyboard.dismiss();
-      setTab(nextTab);
+      chooseTab(nextTab);
       return;
     }
 
@@ -74,7 +83,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
 
   const showActivityEntry = () => {
     Keyboard.dismiss();
-    setTab("add");
+    chooseTab("add");
   };
 
   const openActivityForEdit = (activity: Activity) => {
@@ -83,9 +92,17 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   };
 
   useEffect(() => {
-    const unsubscribe = navigation.addListener("focus", () => setTab("add"));
-    return unsubscribe;
-  }, [navigation, setTab]);
+    // Mở tab Nhật ký: mặc định vào form ghi, trừ khi deep link (Widget) yêu cầu tab con.
+    const unsubscribeFocus = navigation.addListener("focus", () => setTab(linkTab ?? "add"));
+    // Rời tab thì bỏ yêu cầu của deep link, lần sau mở bình thường vẫn vào form ghi.
+    const unsubscribeBlur = navigation.addListener("blur", () => {
+      if (linkTab !== undefined) navigation.setParams({ tab: undefined });
+    });
+    return () => {
+      unsubscribeFocus();
+      unsubscribeBlur();
+    };
+  }, [linkTab, navigation, setTab]);
 
   const selector = (label: string, active: boolean, onPress: () => void, compact = false) => (
     <Pressable

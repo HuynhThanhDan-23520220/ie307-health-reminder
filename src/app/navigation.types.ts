@@ -4,6 +4,10 @@ import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 
 export type ActivityQuickType = 'walk' | 'stretch' | 'stand' | 'water';
 
+/** Tab con của Nhật ký có thể mở thẳng bằng deep link, ví dụ littlesteps://log?tab=water (Widget). */
+export const ACTIVITY_LOG_LINK_TABS = ['list', 'water', 'focus'] as const;
+export type ActivityLogLinkTab = (typeof ACTIVITY_LOG_LINK_TABS)[number];
+
 export type MainTabParamList = {
   /**
    * [TV1] Màn hình Trang chủ (Dashboard: Tổng phút hôm nay, Tiến độ, Streak, Xu hướng)
@@ -26,6 +30,8 @@ export type MainTabParamList = {
         activityType?: ActivityQuickType;
         quickEntryId?: string;
         fromNotificationId?: string;
+        /** Mở thẳng tab con (danh sách vận động, nước uống, tập trung) thay vì form ghi. */
+        tab?: ActivityLogLinkTab;
       }
     | undefined;
 
