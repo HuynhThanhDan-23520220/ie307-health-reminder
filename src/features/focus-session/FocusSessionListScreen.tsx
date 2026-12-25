@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, Image, ScrollView, View } from 'react-native';
-import { AppButton, AppCard, AppInput, AppText } from '../../components';
+import { AppButton, AppCard, AppInput, AppText, HistoryDateNavigation } from '../../components';
 import { COLORS, SPACING } from '../../theme';
 import { useAuth } from '../auth/hooks/useAuth';
 import { useFocusDay } from './useFocusDay';
@@ -39,11 +39,14 @@ function FocusJournal({ userId, header, onEdit, updatedSession }: { userId: stri
   return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: SPACING.md, paddingBottom: SPACING.xxxl }}>
     {header}
     <AppText variant="subtitle" weight="bold">Lịch sử phiên tập trung</AppText>
-    <View style={{ flexDirection: 'row', gap: SPACING.xs }}>
-      <AppButton title="Trước" variant="outline" disabled={deleting} onPress={() => setOffset(n => n - 1)} style={{ flex: 1, paddingHorizontal: SPACING.xs }}/>
-      <AppButton title="Sau" variant="outline" disabled={offset === 0 || deleting} onPress={() => setOffset(n => Math.min(0, n + 1))} style={{ flex: 1, paddingHorizontal: SPACING.xs }}/>
-      <AppButton title="Hôm nay" variant="outline" disabled={offset === 0 || deleting} onPress={() => setOffset(0)} style={{ flex: 1, paddingHorizontal: SPACING.xs }}/>
-    </View>
+    <HistoryDateNavigation
+      onPrevious={() => setOffset(n => n - 1)}
+      onNext={() => setOffset(n => Math.min(0, n + 1))}
+      onCurrent={() => setOffset(0)}
+      previousDisabled={deleting}
+      nextDisabled={offset === 0 || deleting}
+      currentDisabled={offset === 0 || deleting}
+    />
     {loading && <AppText>Đang tải lịch sử tập trung…</AppText>}
     {!!error && <><AppText color={COLORS.danger}>{error}</AppText><AppButton title="Tải lại lịch sử tập trung" onPress={reload}/></>}
     {!!message && <AppText color={COLORS.danger}>{message}</AppText>}

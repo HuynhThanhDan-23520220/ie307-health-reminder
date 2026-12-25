@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useState } from "react";
 import { View, FlatList, ActivityIndicator, Alert, Image, Pressable } from "react-native";
-import { AppCard, AppText, AppButton } from "../../../components";
+import { AppCard, AppText, AppButton, HistoryDateNavigation } from "../../../components";
 import Clock from "lucide-react-native/icons/clock";
 import Pencil from "lucide-react-native/icons/pencil";
 import Trash2 from "lucide-react-native/icons/trash-2";
@@ -144,11 +144,13 @@ export default function ActivityListScreen({ header, onEdit, updatedActivity }: 
             <AppText variant="bodySmall" color={COLORS.textSecondary}>
               {periodLabel ? (period === "day" ? `Ngày ${periodLabel.slice(8, 10)}/${periodLabel.slice(5, 7)}/${periodLabel.slice(0, 4)}` : periodLabel) : ""}
             </AppText>
-            <View style={{ flexDirection: "row", gap: SPACING.sm }}>
-              <AppButton title="Trước" variant="outline" onPress={() => setPeriodOffset(value => value - 1)} style={{ flex: 1 }} />
-              <AppButton title="Sau" variant="outline" disabled={periodOffset >= 0} onPress={() => setPeriodOffset(value => Math.min(0, value + 1))} style={{ flex: 1 }} />
-              <AppButton title="Hiện tại" variant="outline" disabled={periodOffset === 0} onPress={() => setPeriodOffset(0)} style={{ flex: 1 }} />
-            </View>
+            <HistoryDateNavigation
+              onPrevious={() => setPeriodOffset(value => value - 1)}
+              onNext={() => setPeriodOffset(value => Math.min(0, value + 1))}
+              onCurrent={() => setPeriodOffset(0)}
+              nextDisabled={periodOffset >= 0}
+              currentDisabled={periodOffset === 0}
+            />
             <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>Loại vận động</AppText>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING.xs }}>
               <HistoryFilter label="Tất cả" active={typeFilter === "all"} onPress={() => setTypeFilter("all")} />

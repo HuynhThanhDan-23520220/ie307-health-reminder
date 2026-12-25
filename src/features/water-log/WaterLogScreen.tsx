@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Easing, Image, ScrollView, View } from 'react-native';
 import Droplet from 'lucide-react-native/icons/droplet';
-import { AppButton, AppCard, AppInput, AppText } from '../../components';
+import { AppButton, AppCard, AppInput, AppText, HistoryDateNavigation } from '../../components';
 import { COLORS, RADIUS, SPACING } from '../../theme';
 import { useAuth } from '../auth/hooks/useAuth';
 import { saveWaterTarget } from '../goals/goals.service';
@@ -108,11 +108,14 @@ function WaterJournal({ userId, header, historyOnly }: { userId: string; header?
     {!!message && <AppText color={COLORS.danger}>{message}</AppText>}
     {historyOnly && <>
     <AppText variant="subtitle" weight="bold">Nhật ký nước uống</AppText>
-    <View style={{ flexDirection: 'row', gap: SPACING.xs }}>
-      <AppButton title="Trước" variant="outline" disabled={deleting} onPress={() => setOffset(value => value - 1)} style={{ flex: 1, paddingHorizontal: SPACING.xs }}/>
-      <AppButton title="Sau" variant="outline" disabled={offset === 0 || deleting} onPress={() => setOffset(value => Math.min(value + 1, 0))} style={{ flex: 1, paddingHorizontal: SPACING.xs }}/>
-      <AppButton title="Hôm nay" variant="outline" disabled={offset === 0 || deleting} onPress={() => setOffset(0)} style={{ flex: 1, paddingHorizontal: SPACING.xs}}/>
-    </View>
+    <HistoryDateNavigation
+      onPrevious={() => setOffset(value => value - 1)}
+      onNext={() => setOffset(value => Math.min(value + 1, 0))}
+      onCurrent={() => setOffset(0)}
+      previousDisabled={deleting}
+      nextDisabled={offset === 0 || deleting}
+      currentDisabled={offset === 0 || deleting}
+    />
     {data && <>
       <AppCard tone="mint" style={{ gap: SPACING.sm }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md }}>
