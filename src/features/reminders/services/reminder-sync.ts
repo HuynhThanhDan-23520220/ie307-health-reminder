@@ -1,3 +1,4 @@
+import { readProfile } from '../../profile/profile.service';
 import { listReminders, type ReminderSchedule } from './reminder-api';
 import { getSyncMarker, syncAllSchedules } from './reminder-scheduler';
 
@@ -15,14 +16,16 @@ export type ReminderSyncResult = {
  * [TV4] Supabase là nguồn dữ liệu gốc: tải danh sách lịch rồi cập nhật thông báo trên máy cho khớp.
  * Tải lỗi (mất mạng...) thì ném lỗi TRƯỚC khi động vào lịch trên máy → lịch cũ vẫn nhắc bình thường.
  */
-export async function syncRemindersFromServer(): Promise<ReminderSyncResult> {
+export async function syncRemindersFromServer(userId?: string): Promise<ReminderSyncResult> {
   let list: ReminderSchedule[] = [];
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const marker = getSyncMarker();
     list = await listReminders();
     try {
+      const result = userId ? await readProfile(userId) : undefined;
+      if (result && !result.cacheSaved) throw new Error("Chưa lưu được tùy chọn nhắc nhở trên thiết bị.");
       // 'stale': người dùng vừa sửa lịch trong lúc đang tải → tải lại bản mới.
-      if ((await syncAllSchedules(list, marker)) !== 'stale') return { list, error: null };
+      if ((await syncAllSchedules(list, marker, result?.profile.quiet_hours)) !== 'stale') return { list, error: null };
     } catch (error) {
       return { list, error };
     }
@@ -32,14 +35,14 @@ export async function syncRemindersFromServer(): Promise<ReminderSyncResult> {
 }
 
 /** Tạo hàm đồng bộ ngầm: không chạy chồng, giãn cách tối thiểu 1 phút sau lần thành công. */
-export function createAutoSync() {
+export function createAutoSync(userId?: string) {
   let running = false;
   let lastSuccess: number | null = null;
   return async () => {
     if (running || (lastSuccess !== null && Date.now() - lastSuccess < AUTO_SYNC_INTERVAL_MS)) return;
     running = true;
     try {
-      const { error } = await syncRemindersFromServer();
+      const { error } = await syncRemindersFromServer(userId);
       if (error) throw error;
       lastSuccess = Date.now();
     } catch (error) {

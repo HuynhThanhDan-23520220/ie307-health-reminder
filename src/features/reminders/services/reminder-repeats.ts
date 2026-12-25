@@ -7,7 +7,8 @@ import {
   WATER_REMINDER_CATEGORY_ID,
   repeatNotificationId,
 } from '../constants';
-import { isQuiet } from '../reminder-schema';
+import { isQuietAt, type QuietHour } from '../../profile/quietHours';
+import { readCachedProfilePreferences } from '../../profile/profile.service';
 import { getReminderSound, reminderChannelOptions } from './notification-channel';
 
 /* ------------------------------------------------------------------------------------------------
@@ -62,7 +63,13 @@ export function occurrenceOf(data: Data, deliveredAt: number): number | null {
   if (typeof data.minute !== 'number') return null;
   const at = new Date(deliveredAt);
   at.setHours(Math.floor(data.minute / 60), data.minute % 60, 0, 0);
-  if (at.getTime() > deliveredAt) at.setDate(at.getDate() - 1);
+  // Lịch tuần mới có ngày thực tế; cả mốc đến trễ qua nửa đêm vẫn thuộc
+  // đúng lượt lịch. Notification cũ chưa có isoDay dùng cách suy ra cũ.
+  if (typeof data.isoDay === 'number' && Number.isInteger(data.isoDay) && data.isoDay >= 1 && data.isoDay <= 7) {
+    const todayIso = at.getDay() || 7;
+    at.setDate(at.getDate() - (todayIso - data.isoDay + 7) % 7);
+    if (at.getTime() > deliveredAt) at.setDate(at.getDate() - 7);
+  } else if (at.getTime() > deliveredAt) at.setDate(at.getDate() - 1);
   return at.getTime();
 }
 
@@ -81,7 +88,8 @@ function toUpcoming(request: Notifications.NotificationRequest, now: number): Up
   let at: number;
   if (typeof data.occurrence === 'number') at = data.occurrence;
   else if (typeof data.minute === 'number') {
-    const isoDay = Number(request.identifier.split(':')[2]);
+    const isoDay = typeof data.isoDay === 'number' ? data.isoDay : Number(request.identifier.split(':')[2]);
+    if (!Number.isInteger(isoDay) || isoDay < 1 || isoDay > 7) return null;
     at = nextOccurrence(`${Math.floor(data.minute / 60)}:${data.minute % 60}`, isoDay, new Date(now));
   } else return null;
   return at > now ? { scheduleId: data.scheduleId, at, data, title: request.content.title, body: request.content.body } : null;
@@ -91,6 +99,16 @@ function toUpcoming(request: Notifications.NotificationRequest, now: number): Up
 export async function refreshRepeatsNow() {
   const now = Date.now();
   const pending = await Notifications.getAllScheduledNotificationsAsync();
+  // Đọc tùy chọn hiện tại theo UID, không dùng cấu hình cũ gắn vào notification.
+  const hoursByUser = new Map<string, readonly QuietHour[]>();
+  for (const request of pending) {
+    const data = readData(request.content ?? ({} as Notifications.NotificationContent));
+    if (typeof data.userId === 'string' && !hoursByUser.has(data.userId)) {
+      hoursByUser.set(data.userId, (await readCachedProfilePreferences(data.userId)).quiet_hours);
+    }
+  }
+  const quietAt = (data: Data, at: number) => !String(data.scheduleId).startsWith('test-')
+    && isQuietAt(new Date(at), hoursByUser.get(String(data.userId)) ?? []);
   const repeats = pending.filter((n) => parseRepeatId(n.identifier));
   const others = pending.filter((n) => !parseRepeatId(n.identifier));
   const upcoming = others
@@ -102,6 +120,9 @@ export async function refreshRepeatsNow() {
   const liveSchedules = new Set(others.map((n) => readData(n.content ?? ({} as Notifications.NotificationContent)).scheduleId));
   const started = new Set(repeats.filter((n) => {
     const { scheduleId, occurrence } = parseRepeatId(n.identifier)!;
+    const order = Number(n.identifier.split(':').at(-1));
+    const data = readData(n.content ?? ({} as Notifications.NotificationContent));
+    if (quietAt(data, occurrence + REPEAT_AFTER_MINUTES[order - 1] * 60_000)) return false;
     return occurrence <= now && (scheduleId.startsWith('test-') || liveSchedules.has(scheduleId));
   }).map((n) => n.identifier));
 
@@ -111,9 +132,7 @@ export async function refreshRepeatsNow() {
     const following = upcoming.find((x) => x.scheduleId === item.scheduleId && x.at > item.at)?.at ?? Infinity;
     return REPEAT_AFTER_MINUTES.map((minutes, index) => ({ item, date: item.at + minutes * 60_000, order: index + 1 }))
       .filter(({ date }) => {
-        const time = new Date(date);
-        const quiet = isQuiet(time.getHours() * 60 + time.getMinutes(),
-          item.data.quietStart as string | null, item.data.quietEnd as string | null);
+        const quiet = quietAt(item.data, date);
         // Không nhắc lại trong giờ yên lặng, cũng không chồng lên mốc kế tiếp của cùng lịch.
         return !quiet && date < following;
       });

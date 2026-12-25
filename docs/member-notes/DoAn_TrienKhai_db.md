@@ -2,7 +2,9 @@
 
 **Project:** `ie307-health-monitoring` (Supabase PostgreSQL). Tài liệu ghi nhận trạng thái hiện tại, các quyết định nghiệp vụ đã thống nhất và SQL bổ sung từ nền seminar ban đầu. Không phải hướng dẫn chạy lại migration trên project hiện hành.
 
-> **Kết luận kiểm tra database:** 6/6 bảng nghiệp vụ có đủ cột và ràng buộc như thiết kế; 7/7 trigger bật; 6 function trigger (hai trigger mới dùng chung một function); 6/6 bảng bật RLS; 21 policy sở hữu dữ liệu dành cho `authenticated`; quyền CRUD theo cột và các index truy vấn chính đã có. Không phát hiện hạng mục schema cơ bản còn thiếu trong phạm vi này. Việc kiểm tra metadata không thay thế kiểm thử API bằng hai tài khoản và kiểm thử trên thiết bị.
+> **Mốc kiểm tra nền ngày 23/12/2026:** 6/6 bảng nghiệp vụ có đủ cột và ràng buộc như thiết kế; 7/7 trigger bật; 6 function trigger (hai trigger mới dùng chung một function); 6/6 bảng bật RLS; 21 policy sở hữu dữ liệu dành cho `authenticated`; quyền CRUD theo cột và các index truy vấn chính đã có. Không phát hiện hạng mục schema cơ bản còn thiếu trong phạm vi này. Việc kiểm tra metadata không thay thế kiểm thử API bằng hai tài khoản và kiểm thử trên thiết bị.
+
+> **Cập nhật ngày 25/12/2026:** đã đối chiếu trước đó việc thêm `profiles.quiet_hours`, bỏ hai cột giờ yên lặng trên lịch và sửa constraint cho lịch qua nửa đêm. Lần kiểm tra quyền gần nhất gặp lỗi kết nối công cụ; chưa xác nhận quyền SELECT/UPDATE của `quiet_hours` đã được cấp. Cần chạy truy vấn kiểm tra ở mục 9; không coi kết quả kiểm tra nền là xác nhận quyền cho cột mới.
 
 Tài liệu chia hai phần: **I — Tổng quan, lý do thiết kế và kịch bản theo từng bảng**; **II — SQL đã bổ sung từ schema seminar ban đầu, truy vấn kiểm tra, test và phần tùy chọn chưa triển khai**.
 
@@ -12,7 +14,7 @@ Tài liệu chia hai phần: **I — Tổng quan, lý do thiết kế và kịch
 
 - Giữ nguyên các chức năng seminar đang hoạt động: xác thực, nhật ký vận động, lịch nhắc, Hoàn thành/Hoãn và Dashboard.
 - Mở rộng database để hỗ trợ hồ sơ cá nhân, mục tiêu, phân loại nhật ký, nước uống, lịch nhắc linh hoạt và lịch sử phiên tập trung.
-- Giữ các cột và dữ liệu hiện có; thay đổi có tính bổ sung. Client cũ không hiểu lịch mở rộng nên cần nâng cấp trước khi sử dụng lịch mới.
+- Phần mở rộng ban đầu có tính bổ sung. Đợt cập nhật Giờ yên lặng đã xóa `quiet_start_time`, `quiet_end_time` khỏi `reminder_schedules`; dữ liệu trong hai cột bị xóa không tự chuyển sang profile. Client còn gửi hai cột cũ cần nâng cấp.
 - Chỉ triển khai khóa, ràng buộc dữ liệu, trigger cập nhật thời gian, quyền CRUD và RLS sở hữu dữ liệu ở mức cơ bản. Các giải pháp bảo mật và tối ưu nâng cao để giai đoạn sau.
 - Database lưu nguồn dữ liệu và cấu hình. Thiết bị di động chịu trách nhiệm đếm thời gian, đặt thông báo, xử lý Notification Actions và hiển thị kết quả.
 
@@ -21,23 +23,23 @@ Tài liệu chia hai phần: **I — Tổng quan, lý do thiết kế và kịch
 | Bảng | Cột | Thay đổi từ seminar | Trạng thái |
 |---|---:|---|---|
 | `auth.users` | — | Supabase Auth quản lý, giữ nguyên trigger tạo profile | Giữ nguyên |
-| `public.profiles` | 10 | +3 cấu hình focus, break, snooze; quyền cập nhật hồ sơ | Đã có |
+| `public.profiles` | 11 | +4 cấu hình focus, break, snooze, quiet_hours | Cột đã có; quyền quiet_hours cần xác nhận |
 | `public.goals` | 5 | +1 mục tiêu nước; mục tiêu vận động nullable, không default | Đã có |
 | `public.activities` | 10 | +2 cột loại vận động và nguồn ghi nhận | Đã có |
-| `public.reminder_schedules` | 13 | +6 cột loại nhắc, loại lịch, cuối khung, khoảng lặp, giờ yên lặng | Đã có |
+| `public.reminder_schedules` | 11 | +4 cột loại nhắc, loại lịch, cuối khung, khoảng lặp; đã bỏ 2 cột giờ yên lặng | Đã sửa constraint cho lịch qua nửa đêm |
 | `public.water_logs` | 8 | Bảng mới, index, trigger, quyền và policy | Đã có |
 | `public.focus_sessions` | 10 | Bảng mới, index, trigger, quyền và policy | Đã có |
 
 Không truy vấn nội dung các dòng của người dùng. Kiểm tra dựa trên catalog PostgreSQL, không thực hiện INSERT/UPDATE/DELETE hoặc DDL. Tất cả CHECK, PK, FK, UNIQUE được kiểm tra đều đã validated.
 
-### 2.1. Quyền truy cập và RLS cơ bản (đã xác minh)
+### 2.1. Quyền truy cập và RLS cơ bản (nền đã xác minh; quiet_hours cần kiểm tra bổ sung)
 
 | Bảng | SELECT | INSERT | UPDATE | DELETE | Policy |
 |---|---|---|---|---|---:|
-| profiles | Có | Không (trigger signup tạo) | display_name, avatar_url, birth_date, time_zone, 3 tùy chọn thời lượng | Không | 2 |
+| profiles | Có | Không (trigger signup tạo) | display_name, avatar_url, birth_date, time_zone, 3 tùy chọn thời lượng, quiet_hours (cần cấp quyền) | Không | 2 |
 | goals | Có | Hai cột mục tiêu | Hai cột mục tiêu | Không | 3 |
 | activities | Có | duration_minutes, occurred_at, request_id, note, activity_type, source | duration_minutes, occurred_at, note, activity_type | Có | 4 |
-| reminder_schedules | Có | local_time, days_of_week, enabled và 6 cột mới | Các cột được INSERT | Có | 4 |
+| reminder_schedules | Có | local_time, days_of_week, enabled và 4 cột mới | Các cột được INSERT | Có | 4 |
 | water_logs | Có | amount_ml, occurred_at, source, request_id | amount_ml, occurred_at | Có | 4 |
 | focus_sessions | Có | started_at, ended_at, work_duration_seconds, break_duration_seconds, break_count, request_id | Tương tự INSERT trừ request_id | Có | 4 |
 
@@ -86,6 +88,7 @@ erDiagram
 | `focus_duration_minutes` | INTEGER | NOT NULL, default 45, 1–1440 | Mới: thời lượng tập trung mục tiêu |
 | `break_duration_minutes` | INTEGER | NOT NULL, default 5, 1–1440 | Mới: thời lượng nghỉ mục tiêu |
 | `snooze_minutes` | INTEGER | NOT NULL, default 5, 1–1440 | Mới: thời lượng hoãn lời nhắc |
+| `quiet_hours` | JSONB | NOT NULL, default `[]`, CHECK kiểu JSON là array | Mới: nhiều khung giờ yên lặng dùng chung cho tài khoản |
 | `created_at` | TIMESTAMPTZ | NOT NULL, `now()` | Cũ: thời điểm tạo |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, `now()` | Cũ: thời điểm sửa |
 
@@ -95,7 +98,7 @@ Các giá trị mặc định thời lượng chỉ là cấu hình ứng dụng
 
 1. Người dùng đăng ký bằng `supabase.auth.signUp()` theo luồng OTP đang có.
 2. Khi Auth tạo dòng trong `auth.users`, `create_profile_after_signup` gọi `create_profile_for_new_user()` để INSERT dòng `profiles` theo `NEW.id`. Trigger chạy khi tài khoản được tạo, không nhất thiết đợi bước nhập OTP thành công.
-3. Profile nhận tên, ảnh, ngày sinh tùy chọn NULL, timezone mặc định và ba cấu hình mới mặc định 45/5/5. Trigger tạo profile không tự tạo `goals`.
+3. Profile nhận tên, ảnh, ngày sinh tùy chọn NULL, timezone mặc định và ba cấu hình thời lượng mặc định 45/5/5 và `quiet_hours = []`. Trigger tạo profile không tự tạo `goals`.
 4. Sau khi đăng nhập, màn hình Cá nhân đọc `profiles` của tài khoản hiện tại. App gửi UPDATE khi người dùng sửa tên hoặc tùy chọn.
 
 ```ts
@@ -108,6 +111,36 @@ const { data, error } = await supabase.from('profiles')
 ```
 
 Kỳ vọng: một dòng thay đổi, `updated_at` đổi, `created_at` giữ nguyên. Dashboard hiển thị tên mới khi tải lại. Profile được lưu cache theo UID; phiên tập trung kế tiếp lấy cấu hình cache mới, phiên đang chạy giữ cấu hình chốt lúc bắt đầu. Hoãn lời nhắc đọc snooze_minutes từ cache, 5 phút chỉ là fallback nếu chưa có cấu hình. Không cần bảng settings mới. Nếu chưa đọc được hồ sơ, xử lý lỗi rõ ràng, không tự giả định mọi lần tải thất bại là tài khoản chưa có hồ sơ.
+
+#### Cấu trúc `profiles.quiet_hours`
+
+Lưu một mảng JSON, không cần bảng `quiet_hours` riêng. Mỗi phần tử là một khung giờ lặp hằng ngày; cấu hình nằm trong **Tài khoản → Tùy chọn nhắc nhở**, cho phép thêm, sửa, xóa và bật/tắt từng khung. Áp dụng chung cho các lịch vận động và nước uống của tài khoản.
+
+```json
+[
+  {"name": "Nghỉ trưa", "start_time": "12:00", "end_time": "13:30", "enabled": true},
+  {"name": "Nghỉ đêm", "start_time": "22:00", "end_time": "06:00", "enabled": true}
+]
+```
+
+| Thuộc tính | Kiểu JSON | Quy tắc trong app |
+|---|---|---|
+| `name` | string | Tên khung giờ, bỏ khoảng trắng đầu/cuối, từ 1 đến 80 ký tự |
+| `start_time` | string | Giờ bắt đầu dạng `HH:mm`, từ `00:00` đến `23:59` |
+| `end_time` | string | Giờ kết thúc dạng `HH:mm`, phải khác giờ bắt đầu |
+| `enabled` | boolean | `true`: áp dụng; `false`: giữ cấu hình nhưng không chặn thông báo |
+
+- `[]` nghĩa là không có giờ yên lặng; không dùng SQL NULL hay chuỗi chứa JSON. Mỗi phần tử không có ID hoặc ngày trong tuần.
+- Bắt đầu nhỏ hơn kết thúc: khung cùng ngày. Bắt đầu lớn hơn kết thúc: qua nửa đêm, ví dụ 22:00–06:00 chặn từ 22:00 hôm nay đến trước 06:00 hôm sau.
+- Bao gồm đầu khung, không bao gồm cuối khung: 12:00 bị chặn, 13:30 được nhắc. Các khung chồng lấn được tính theo hợp của các khoảng đang bật.
+- CHECK `profiles_quiet_hours_check` chỉ kiểm tra `jsonb_typeof(quiet_hours) = 'array'`. Việc bắt buộc các thuộc tính, định dạng giờ và giờ đầu khác giờ cuối do Zod trong `quietHours.ts` kiểm tra. Gửi trực tiếp Data API có thể bỏ qua kiểm tra ứng dụng; không mô tả CHECK này là kiểm tra đầy đủ từng phần tử.
+- Hiện app diễn giải theo giờ địa phương thiết bị, chưa tự chuyển đổi theo `profiles.time_zone`.
+
+**Luồng lưu và đồng bộ:** `ProfileCard.tsx` / `QuietHoursSection.tsx` → `profileSchema.ts` → `profile.service.ts` UPDATE profile → cập nhật cache theo UID → đồng bộ lại các lịch nhắc. Cache cũ thiếu trường được chuẩn hóa thành `[]`. Khi thay đổi quiet hours, app kiểm tra khả năng chứa lịch trước khi lưu. Nếu DB đã lưu nhưng đặt thông báo thất bại, báo lỗi đồng bộ riêng, không báo rằng dữ liệu chưa lưu.
+
+Scheduler lọc các mốc nhắc thường và nhắc lại +2/+4 phút theo cấu hình này. Hoãn đọc cấu hình profile và dời tới phút được phép tiếp theo, kể cả qua đêm hoặc các khung liền kề/chồng lấn; nếu cả ngày đều bị chặn thì không đặt lượt hoãn. Timer kết thúc tập trung/nghỉ và nút nhắc thử sau 10 giây không áp dụng bộ lọc này.
+
+**Quyền cột cần có:** `updateProfile()` gửi cả `quiet_hours` khi lưu hồ sơ. Nếu thiếu quyền UPDATE cho cột mới, ngay cả khi chỉ sửa tên, toàn bộ yêu cầu vẫn có thể thất bại. Cấp quyền bổ sung và kiểm tra bằng role `authenticated` như mục 8.1 và 9; không cần thêm policy sở hữu mới.
 
 ### 3.2. `goals` — mục tiêu hiện tại
 
@@ -197,18 +230,17 @@ Ví dụ payload INSERT từ form:
 | `schedule_type` | TEXT | NOT NULL, `'fixed'` | Mới: `fixed`, `interval` |
 | `end_time` | TIME | Nullable | Mới: cuối khung nhắc |
 | `interval_minutes` | INTEGER | Nullable, 1–1440 nếu có | Mới: khoảng cách nhắc |
-| `quiet_start_time` | TIME | Nullable | Mới: bắt đầu giờ yên lặng |
-| `quiet_end_time` | TIME | Nullable | Mới: kết thúc giờ yên lặng |
 | `created_at` | TIMESTAMPTZ | NOT NULL, `now()` | Cũ |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, `now()` | Cũ |
 
-**Quy ước bản đầu:**
+**Quy ước hiện tại:**
 
 - `fixed`: dùng `local_time`, `end_time` và `interval_minutes` phải NULL.
-- `interval`: giờ bắt đầu là `local_time`, giờ kết thúc phải lớn hơn thời gian bắt đầu; cả `end_time` và `interval_minutes` đều bắt buộc. Sinh các mốc `start + k × interval` không vượt quá `end_time` (bao gồm cuối khung nếu trùng mốc).
-- Quiet Hours tùy từng lịch: cả hai cột cùng NULL hoặc cùng có giá trị và bắt đầu nhỏ hơn kết thúc. Khoảng yên lặng là `[quiet_start_time, quiet_end_time)`; mốc đúng giờ kết thúc được phép nhắc. Chưa hỗ trợ khung qua nửa đêm ở bản đầu.
+- `interval`: giờ bắt đầu là `local_time`, giờ kết thúc phải khác giờ bắt đầu; nếu nhỏ hơn thì kết thúc vào ngày hôm sau; cả `end_time` và `interval_minutes` đều bắt buộc. Sinh các mốc `start + k × interval` không vượt quá `end_time` (bao gồm cuối khung nếu trùng mốc).
+- Giờ yên lặng lấy từ `profiles.quiet_hours` (mục 3.1). Hai cột `quiet_start_time`, `quiet_end_time` đã xóa; payload lịch không được gửi hai trường này.
+- `days_of_week` là ngày **bắt đầu** khung. Các mốc sau nửa đêm thuộc ngày kế tiếp, kể cả Chủ nhật chuyển sang thứ Hai. Không dùng giờ đầu bằng giờ cuối để biểu diễn khung 24 giờ.
 - Thiết kế muốn diễn giải theo `profiles.time_zone`; nhưng scheduler hiện tại vẫn dựa vào giờ địa phương của thiết bị. Chưa hỗ trợ tự động chuyển lịch theo timezone hồ sơ; đây là phần cần thống nhất khi mở rộng.
-- DB không sinh trigger thông báo OS. Thiết bị đọc cấu hình, sinh các mốc, loại giờ yên lặng và lập lại lịch bằng native scheduler. Code hiện giới hạn tối đa 56 mốc nhắc lặp trong tuần (giới hạn của app, không phải DB) và tạo WEEKLY trigger cho mỗi ngày/mốc; cần kiểm thử nền tảng.
+- DB không sinh trigger thông báo OS. Thiết bị đọc cấu hình, sinh các mốc, loại giờ yên lặng và lập lại lịch bằng native scheduler. Code hiện giới hạn tối đa 56 mốc nhắc lặp trong tuần (giới hạn của app, không phải DB) và tạo WEEKLY trigger cho mỗi ngày/mốc. Nhánh rolling cho nước uống quản lý các thông báo theo cửa sổ thời gian riêng, không cộng vào số mốc WEEKLY; cần kiểm thử nền tảng.
 - Khi chuyển từ `interval` về `fixed`, client gửi cả `end_time: null`, `interval_minutes: null` trong cùng UPDATE; chiều ngược lại phải gửi đủ giá trị.
 - Dữ liệu cũ tự nhận `activity` + `fixed`, các cột mở rộng khác NULL.
 
@@ -227,14 +259,23 @@ Ví dụ payload INSERT từ form:
   "local_time": "08:00:00",
   "end_time": "17:00:00",
   "interval_minutes": 60,
-  "quiet_start_time": "12:00:00",
-  "quiet_end_time": "13:00:00",
   "days_of_week": [1,2,3,4,5],
   "enabled": true
 }
 ```
 
+Ví dụ trên giả định profile có khung đang bật `12:00–13:00`; payload lịch không chứa giờ yên lặng.
+
 Các mốc dự kiến mỗi ngày: 08:00, 09:00, 10:00, 11:00, 13:00, 14:00, 15:00, 16:00, 17:00. Mốc 12:00 bị loại vì thuộc Quiet Hours. Ví dụ tạo 9 × 5 = 45 mốc WEEKLY, nằm trong giới hạn 56 của app nếu không có các lịch khác vượt ngân sách. App kiểm tra tổng số mốc và yêu cầu giảm ngày hoặc tăng interval khi vượt giới hạn.
+
+**Lịch qua nửa đêm:** `local_time = 23:00`, `end_time = 01:00`, `interval_minutes = 30`, `days_of_week = [7]`, không có giờ yên lặng chặn các mốc:
+
+| Ngày thực tế | Mốc thông báo |
+|---|---|
+| Chủ nhật (ngày bắt đầu) | 23:00, 23:30 |
+| Thứ Hai (ngày kế tiếp) | 00:00, 00:30, 01:00 |
+
+`dailyReminderOccurrences()` trả các mốc `{minute, dayOffset}`; `dayOffset` là 0 hoặc 1. `resolveReminderDay()` chuyển ISO day theo độ lệch, quay vòng 7 → 1. App cộng 1440 phút vào giờ kết thúc khi khung qua đêm rồi sinh mốc; không sửa dữ liệu ngày trong DB. Nhánh rolling xét cả khung bắt đầu hôm trước để giữ các mốc sau nửa đêm còn ở tương lai. Metadata thông báo lưu ngày thực tế để nhắc lại và xác định lượt nhắc đúng ngày. Không cần thêm cột ngày kết thúc, SQL function hay Cron để xử lý trường hợp này.
 
 **Lịch nhắc nước:** INSERT cấu hình `reminder_type = water`, `schedule_type = fixed`, `local_time = 10:30:00`, `days_of_week = [1,2,3,4,5]`, `enabled = true`. App dùng category/nội dung nước uống; lượng nước ghi nhận do người dùng chọn action 250 hoặc 500 ml, không mặc định 5 phút vận động.
 
@@ -250,7 +291,7 @@ Các mốc dự kiến mỗi ngày: 08:00, 09:00, 10:00, 11:00, 13:00, 14:00, 15
 
 Nếu DB lưu thành công nhưng scheduler lỗi, không rollback trong app bằng cách giả định DB chưa lưu; báo lỗi đồng bộ và cho phép đồng bộ lại. Khi logout/đổi tài khoản, hủy thông báo local của tài khoản trước. Các phiên bản app cũ không nên sử dụng lịch mở rộng như cảnh báo tại mục 3.4.
 
-**Ví dụ Hoãn:** người dùng có snooze = 10 phút, bấm Hoãn 11:55 trong lịch Quiet Hours 12:00–13:00. Mốc 12:05 bị dời thành 13:00; đặt một notification DATE riêng, không sửa reminder_schedules, không ghi nhật ký. App chỉ giữ một lượt hoãn cho từng schedule, dùng cache profile và fallback 5 phút. Lịch vẫn lưu DB, ID của notification gắn với thiết bị; đồng bộ/hủy bằng native scheduler, không có trigger DB tạo notification.
+**Ví dụ Hoãn:** người dùng có snooze = 10 phút, bấm Hoãn 11:55 với profile có Quiet Hours 12:00–13:00. Mốc 12:05 bị dời thành 13:00; đặt một notification DATE riêng, không sửa reminder_schedules, không ghi nhật ký. App chỉ giữ một lượt hoãn cho từng schedule, dùng cache profile và fallback 5 phút. Lịch vẫn lưu DB, ID của notification gắn với thiết bị; đồng bộ/hủy bằng native scheduler, không có trigger DB tạo notification.
 
 ### 3.5. `water_logs` — bảng đã tạo mới
 
@@ -444,10 +485,10 @@ Tiếp theo: nhóm kiểm thử với Supabase thật và thiết bị, tinh ch�
 
 | Đã thống nhất | Chưa cần / cần kiểm thử tiếp |
 |---|---|
-| profiles lưu focus/break/snooze; default 45/5/5 | Không thêm bảng user_settings |
+| profiles lưu focus/break/snooze và quiet_hours; default 45/5/5 và [] | Không thêm bảng user_settings |
 | Goals đặt độc lập, NULL = chưa đặt; trong Profile | Lịch sử mục tiêu và streak theo mục tiêu quá khứ chưa cần |
 | Activities phân loại loại và nguồn; source bất biến | Không cần danh mục vận động hoặc liên kết FK tới phiên/notification |
-| Lịch fixed/interval và activity/water; Quiet Hours cùng ngày; hoãn dời đến cuối giờ yên lặng | Chưa hỗ trợ khung qua nửa đêm hoặc tự đồng bộ scheduler theo timezone profile; kiểm thử iOS/Android và lịch cũ |
+| Lịch fixed/interval và activity/water; lịch interval và quiet_hours hỗ trợ qua nửa đêm; hoãn dời tới phút được phép | Chưa tự đồng bộ scheduler theo timezone profile; cần kiểm thử iOS/Android, chuyển Chủ nhật sang thứ Hai và lịch cũ |
 | Nước có ghi nhanh và action 250/500; tổng tính từ log | Không cần bảng tổng ngày hay cấu hình lượng nước mặc định riêng |
 | Phiên lưu local khi chạy, DB lưu khi kết thúc; vận động đứng nghỉ có xác nhận riêng; xóa phiên không xóa activities | Chưa có đồng bộ phiên đang chạy đa thiết bị hoặc chỉnh sửa phiên từ UI |
 | Avatar đã có cột, chưa có bucket avatars (đã kiểm tra) | Upload ảnh, widget, huy hiệu nâng cao, export và tối ưu DB ngoài phạm vi hiện tại |
@@ -458,7 +499,7 @@ Không cần tạo `achievements`, `daily_statistics`, `weekly_statistics`, `not
 
 ## 8. SQL bổ sung từ schema seminar ban đầu
 
-**Đã có trong database hiện tại — chỉ lưu để tra cứu hoặc tái dựng từ baseline chưa mở rộng.** Chia thành nhóm A–J theo thứ tự phụ thuộc. Các lệnh CREATE không có tính idempotent. Không thực thi lại trên project đang dùng.
+**Script tái dựng từ baseline chưa mở rộng, đã cập nhật cấu trúc mới ngày 25/12/2026. Quyền quiet_hours cần xác nhận riêng trên database hiện tại.** Chia thành nhóm A–J theo thứ tự phụ thuộc. Các lệnh CREATE không có tính idempotent. Không thực thi lại trên project đang dùng.
 
 ```sql
 BEGIN;
@@ -468,6 +509,9 @@ ALTER TABLE public.profiles
     ADD COLUMN focus_duration_minutes integer NOT NULL DEFAULT 45,
     ADD COLUMN break_duration_minutes integer NOT NULL DEFAULT 5,
     ADD COLUMN snooze_minutes integer NOT NULL DEFAULT 5,
+    ADD COLUMN quiet_hours jsonb NOT NULL DEFAULT '[]'::jsonb,
+    ADD CONSTRAINT profiles_quiet_hours_check
+        CHECK (jsonb_typeof(quiet_hours) = 'array'),
     ADD CONSTRAINT profiles_focus_duration_check
         CHECK (focus_duration_minutes BETWEEN 1 AND 1440),
     ADD CONSTRAINT profiles_break_duration_check
@@ -499,8 +543,6 @@ ALTER TABLE public.reminder_schedules
     ADD COLUMN schedule_type text NOT NULL DEFAULT 'fixed',
     ADD COLUMN end_time time,
     ADD COLUMN interval_minutes integer,
-    ADD COLUMN quiet_start_time time,
-    ADD COLUMN quiet_end_time time,
     ADD CONSTRAINT reminders_type_check
         CHECK (reminder_type IN ('activity', 'water')),
     ADD CONSTRAINT reminders_schedule_type_check
@@ -511,15 +553,8 @@ ALTER TABLE public.reminder_schedules
         OR
         (schedule_type = 'interval'
           AND end_time IS NOT NULL AND interval_minutes IS NOT NULL
-          AND end_time > local_time AND end_time < time '24:00:00'
+          AND end_time <> local_time AND end_time < time '24:00:00'
           AND interval_minutes BETWEEN 1 AND 1440)
-    ),
-    ADD CONSTRAINT reminders_quiet_hours_check CHECK (
-        (quiet_start_time IS NULL AND quiet_end_time IS NULL)
-        OR
-        (quiet_start_time IS NOT NULL AND quiet_end_time IS NOT NULL
-          AND quiet_start_time < quiet_end_time
-          AND quiet_end_time < time '24:00:00')
     );
 
 -- E. Nhật ký nước uống
@@ -583,10 +618,10 @@ FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- H. Quyền tối thiểu để app gọi Data API.
 -- Giữ nguyên policy và GRANT cũ, chỉ bổ sung các cột mới và sửa quyền hồ sơ.
-GRANT SELECT (focus_duration_minutes, break_duration_minutes, snooze_minutes)
+GRANT SELECT (focus_duration_minutes, break_duration_minutes, snooze_minutes, quiet_hours)
     ON public.profiles TO authenticated;
 GRANT UPDATE (display_name, avatar_url, birth_date, time_zone,
-              focus_duration_minutes, break_duration_minutes, snooze_minutes)
+              focus_duration_minutes, break_duration_minutes, snooze_minutes, quiet_hours)
     ON public.profiles TO authenticated;
 
 GRANT SELECT (daily_water_target_ml) ON public.goals TO authenticated;
@@ -598,12 +633,9 @@ GRANT SELECT (activity_type, source), INSERT (activity_type, source)
 GRANT UPDATE (activity_type) ON public.activities TO authenticated;
 -- source là thông tin nguồn ban đầu, không cho thay đổi khi sửa nhật ký.
 
-GRANT SELECT (reminder_type, schedule_type, end_time, interval_minutes,
-              quiet_start_time, quiet_end_time),
-      INSERT (reminder_type, schedule_type, end_time, interval_minutes,
-              quiet_start_time, quiet_end_time),
-      UPDATE (reminder_type, schedule_type, end_time, interval_minutes,
-              quiet_start_time, quiet_end_time)
+GRANT SELECT (reminder_type, schedule_type, end_time, interval_minutes),
+      INSERT (reminder_type, schedule_type, end_time, interval_minutes),
+      UPDATE (reminder_type, schedule_type, end_time, interval_minutes)
     ON public.reminder_schedules TO authenticated;
 
 -- I. RLS và quyền cơ bản trên hai bảng mới
@@ -647,13 +679,65 @@ REVOKE TRUNCATE, REFERENCES, TRIGGER ON public.profiles FROM anon, authenticated
 COMMIT;
 ```
 
-**Ghi chú:** SQL ở trên là script tái dựng phần thay đổi trên schema seminar ban đầu (4 bảng, các quyền/policy cũ và 5 trigger đã tồn tại), không phải lịch sử từng lệnh người phụ trách thực tế đã chạy. Các đối tượng tạo mới, kiểu dữ liệu, default, constraint, index, trigger, quyền CRUD/RLS tương ứng đã được đối chiếu với trạng thái hiện tại. Không chạy lại trên Supabase hiện tại, vì ADD COLUMN/CREATE TABLE/CREATE POLICY sẽ xung đột với đối tượng đã có. `DROP DEFAULT` chỉ loại default của mục tiêu vận động (hiện không có default). Script giả định schema public đã được expose qua Data API; sao lưu và kiểm tra trạng thái môi trường trước khi áp dụng trên một project cũ khác.
+**Ghi chú:** SQL ở trên là script tái dựng phần thay đổi trên schema seminar ban đầu (4 bảng, các quyền/policy cũ và 5 trigger đã tồn tại), không phải lịch sử từng lệnh người phụ trách thực tế đã chạy. Script đã được cập nhật theo thiết kế ngày 25/12/2026; quyền cột quiet_hours vẫn cần xác nhận trên project hiện hành. Các đối tượng nền đã được đối chiếu ở mốc kiểm tra trước đó. Không chạy lại trên Supabase hiện tại, vì ADD COLUMN/CREATE TABLE/CREATE POLICY sẽ xung đột với đối tượng đã có. `DROP DEFAULT` chỉ loại default của mục tiêu vận động (hiện không có default). Script giả định schema public đã được expose qua Data API; sao lưu và kiểm tra trạng thái môi trường trước khi áp dụng trên một project cũ khác.
+
+### 8.1. Thay đổi từ bản đã có Quiet Hours theo từng lịch
+
+Phần này ghi lại SQL chuyển đổi cho project đã có các bảng mở rộng. Không chạy lại toàn bộ mục 8. Trên project hiện tại đã xác nhận trước đó cột và constraint mới; chỉ chạy phần còn thiếu sau khi kiểm tra metadata. Đoạn DROP xóa dữ liệu giờ yên lặng cũ vĩnh viễn, không tự sao chép sang profile. Không dùng CASCADE để xóa các đối tượng phụ thuộc ngoài phạm vi.
+
+```sql
+BEGIN;
+
+ALTER TABLE public.profiles
+    ADD COLUMN IF NOT EXISTS quiet_hours jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.profiles
+    DROP CONSTRAINT IF EXISTS profiles_quiet_hours_check;
+ALTER TABLE public.profiles
+    ADD CONSTRAINT profiles_quiet_hours_check
+        CHECK (jsonb_typeof(quiet_hours) = 'array');
+
+ALTER TABLE public.reminder_schedules
+    DROP CONSTRAINT IF EXISTS reminders_quiet_hours_check,
+    DROP COLUMN IF EXISTS quiet_start_time,
+    DROP COLUMN IF EXISTS quiet_end_time;
+
+ALTER TABLE public.reminder_schedules
+    DROP CONSTRAINT IF EXISTS reminders_schedule_shape_check;
+ALTER TABLE public.reminder_schedules
+    ADD CONSTRAINT reminders_schedule_shape_check CHECK (
+        (schedule_type = 'fixed'
+          AND end_time IS NULL AND interval_minutes IS NULL)
+        OR
+        (schedule_type = 'interval'
+          AND end_time IS NOT NULL AND interval_minutes IS NOT NULL
+          AND end_time <> local_time AND end_time < time '24:00:00'
+          AND interval_minutes BETWEEN 1 AND 1440)
+    );
+
+GRANT SELECT (quiet_hours), UPDATE (quiet_hours)
+    ON public.profiles TO authenticated;
+
+COMMIT;
+```
+
+`ADD COLUMN IF NOT EXISTS` không sửa kiểu/default/nullable nếu cột đã tồn tại sai cấu trúc; cần đối chiếu truy vấn mục 9 trước khi dùng script trên môi trường khác. Không tạo bảng, trigger hoặc function mới trong đợt thay đổi này. Các trigger cập nhật timestamp và policy sở hữu hiện có tiếp tục áp dụng.
+
+Nếu schema đã đúng và chỉ thiếu quyền lưu hồ sơ, chỉ cần chạy:
+
+```sql
+GRANT SELECT (quiet_hours), UPDATE (quiet_hours)
+ON public.profiles TO authenticated;
+```
 
 ## 9. Truy vấn kiểm tra và checklist nghiệm thu
 
 **Metadata schema, trigger, policy, quyền và index đã được kiểm tra trực tiếp ngày 23/12/2026 bằng các SELECT catalog tương đương.** Các test API và thiết bị dưới đây là checklist nghiệm thu, không phải kết quả test live.
 
 ```sql
+-- Cột mới phải có quyền đọc và sửa: cả hai kết quả phải true.
+SELECT has_column_privilege('authenticated', 'public.profiles', 'quiet_hours', 'SELECT') AS can_read,
+       has_column_privilege('authenticated', 'public.profiles', 'quiet_hours', 'UPDATE') AS can_update;
+
 -- Xác nhận danh sách bảng và RLS: kỳ vọng 6 bảng public nghiệp vụ, đều bật.
 SELECT c.relname AS table_name, c.relrowsecurity AS rls_enabled
 FROM pg_class c
@@ -730,7 +814,7 @@ Sau đó dùng hai tài khoản thử A/B gọi Data API (Postman hoặc SDK), k
 | DB08 | Ghi nước 0 hoặc âm | CHECK constraint từ chối |
 | DB09 | Gửi hai lần cùng request_id nước/phiên của A | Tối đa một dòng mỗi bảng; lần trùng bị UNIQUE từ chối |
 | DB10 | Lịch interval thiếu end_time hoặc interval_minutes | CHECK constraint từ chối |
-| DB11 | Quiet Hours chỉ gửi một đầu mút | CHECK constraint từ chối |
+| DB11 | quiet_hours là object hoặc NULL; phần tử mảng thiếu end_time | DB từ chối object/NULL; app từ chối phần tử thiếu end_time, CHECK DB không kiểm tra sâu phần tử |
 | DB12 | Chuyển interval về fixed, xóa end_time và interval | UPDATE thành công, DB giữ cấu trúc hợp lệ |
 | DB13 | Lịch 08:00–17:00 và Quiet Hours 12:00–13:00 | Scheduler mới bỏ mốc 12:00; kiểm chứng trên thiết bị |
 | DB14 | Phiên có ended_at trước started_at hoặc duration âm | CHECK constraint từ chối |
@@ -739,7 +823,12 @@ Sau đó dùng hai tài khoản thử A/B gọi Data API (Postman hoặc SDK), k
 | DB17 | UPDATE nhật ký nước/phiên ở transaction sau | updated_at tăng, created_at giữ nguyên |
 | DB18 | Ghi nghỉ 5 phút và kết thúc phiên | Tổng vận động chỉ cộng một lần |
 | DB19 | Mất mạng khi lưu, sau đó retry | App báo chưa lưu, dùng ID cũ; không tạo dòng trùng |
-| DB20 | App cũ hoạt động khi mới chỉ migration schema | Lịch fixed/activity, auth và nhật ký cũ vẫn chạy; không tạo lịch mở rộng trước khi nâng cấp app |
+| DB20 | Client còn gửi quiet_start_time/quiet_end_time sau khi xóa cột | Yêu cầu lỗi cột không tồn tại; phải nâng cấp client |
+| DB21 | Profile có nhiều khung, khung tắt, khung 22:00–06:00 | Chỉ khung bật được áp dụng, 06:00 được phép nhắc |
+| DB22 | Lịch Chủ nhật 23:00–01:00, mỗi 30 phút | 2 mốc Chủ nhật và 3 mốc thứ Hai nếu không bị giờ yên lặng chặn |
+| DB23 | Lịch interval có giờ đầu bằng giờ cuối | App và CHECK từ chối |
+| DB24 | Chỉ đổi tên rồi lưu profile có quiet_hours | Lưu thành công khi đủ quyền cột; nếu thiếu quyền, hiển thị lỗi rõ ràng |
+| DB25 | Hoãn rơi vào các khung chồng lấn hoặc phủ cả ngày | Dời tới phút được phép; không đặt lượt hoãn nếu cả ngày bị chặn |
 
 ## 10. Phụ lục — Ảnh đại diện (chưa triển khai, SQL đề xuất)
 
