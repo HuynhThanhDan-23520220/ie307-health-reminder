@@ -725,7 +725,7 @@ test('form giải thích lịch qua nửa đêm và giữ ngày bắt đầu tro
   await render(<SafeAreaProvider><LayoutProvider><ReminderForm initialTime="23:00" initialDays={[7]}
     initialOptions={{ reminder_type: 'activity', schedule_type: 'interval', interval_minutes: 30, end_time: '01:00:00' }}
     submitLabel="Lưu lịch nhắc" saving={false} onSubmit={submit} /></LayoutProvider></SafeAreaProvider>);
-  expect(screen.getByText('Kết thúc vào ngày hôm sau. Ngày chọn bên dưới là ngày bắt đầu.')).toBeOnTheScreen();
+  expect(screen.getByText('Kết thúc vào ngày hôm sau.')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu lịch nhắc' }));
   expect(submit).toHaveBeenCalledWith('23:00', [7], {
     reminder_type: 'activity', schedule_type: 'interval', end_time: '01:00:00', interval_minutes: 30,

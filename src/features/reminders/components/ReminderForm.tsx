@@ -79,7 +79,7 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
         <AppText weight="600" style={styles.fieldHint}>Giờ kết thúc</AppText>
         <ReminderTimePicker value={end} onChange={setEnd} disabled={saving} accessibilityLabel="Chọn giờ kết thúc" />
         {overnight && <AppText variant="bodySmall" color={COLORS.textSecondary}>
-          Kết thúc vào ngày hôm sau. Ngày chọn bên dưới là ngày bắt đầu.
+          Kết thúc vào ngày hôm sau.
         </AppText>}
         <AppText weight="600" style={styles.fieldHint}>Khoảng lặp (phút)</AppText>
         <TextInput accessibilityLabel="Khoảng lặp (phút)" value={interval} onChangeText={setInterval} keyboardType="number-pad" editable={!saving} style={styles.input} />
