@@ -26,6 +26,7 @@ export type MainTabParamList = {
         activityType?: ActivityQuickType;
         quickEntryId?: string;
         openWaterLog?: boolean;
+        openWaterHistory?: boolean;
         fromNotificationId?: string;
       }
     | undefined;

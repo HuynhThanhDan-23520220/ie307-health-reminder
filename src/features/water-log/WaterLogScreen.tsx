@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Easing, ScrollView, View } from 'react-native';
+import { Alert, Animated, Easing, Image, ScrollView, View } from 'react-native';
 import Droplet from 'lucide-react-native/icons/droplet';
 import { AppButton, AppCard, AppInput, AppText } from '../../components';
 import { COLORS, RADIUS, SPACING } from '../../theme';
@@ -9,16 +9,15 @@ import { saveWaterTarget } from '../goals/goals.service';
 import { useWaterDay } from './useWaterDay';
 import { WaterForm } from './WaterForm';
 import { waterRepo, type WaterLog } from './waterRepo';
-import { WaterReminderSettings } from './WaterReminderSettings';
 
-export function WaterLogScreen({ header }: { header?: ReactNode } = {}) {
+export function WaterLogScreen({ header, historyOnly = false }: { header?: ReactNode; historyOnly?: boolean } = {}) {
   const { user } = useAuth();
   return user
-    ? <WaterJournal key={user.id} userId={user.id} header={header}/>
+    ? <WaterJournal key={`${user.id}-${historyOnly ? 'history' : 'entry'}`} userId={user.id} header={header} historyOnly={historyOnly}/>
     : <View>{header}<AppText>Đăng nhập để ghi nước uống.</AppText></View>;
 }
 
-function WaterJournal({ userId, header }: { userId: string; header?: ReactNode }) {
+function WaterJournal({ userId, header, historyOnly }: { userId: string; header?: ReactNode; historyOnly: boolean }) {
   const [offset, setOffset] = useState(0);
   const { data, loading, error, reload } = useWaterDay(userId, offset);
   const [message, setMessage] = useState('');
@@ -27,8 +26,11 @@ function WaterJournal({ userId, header }: { userId: string; header?: ReactNode }
   const [editingTarget, setEditingTarget] = useState(false);
   const [savingTarget, setSavingTarget] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deletedIds, setDeletedIds] = useState<string[]>([]);
   const deleteBusy = useRef(false);
   const goalBusy = useRef(false);
+  const visibleItems = data?.items.filter(item => !deletedIds.includes(item.id)) ?? [];
+  const visibleTotal = visibleItems.reduce((sum, item) => sum + item.amount_ml, 0);
 
   useEffect(() => {
     if (data && !editingTarget) setTargetDraft(data.target?.toString() ?? '');
@@ -59,7 +61,7 @@ function WaterJournal({ userId, header }: { userId: string; header?: ReactNode }
       { text: 'Xóa', style: 'destructive', onPress: async () => {
         if (deleteBusy.current) return;
         deleteBusy.current = true; setDeleting(true); setMessage('');
-        try { await waterRepo.remove(item.id); reload(); }
+        try { await waterRepo.remove(item.id); setDeletedIds(ids => [...ids, item.id]); }
         catch { setMessage('Không xóa được bản ghi nước uống.'); }
         finally { deleteBusy.current = false; setDeleting(false); }
       } },
@@ -68,7 +70,7 @@ function WaterJournal({ userId, header }: { userId: string; header?: ReactNode }
 
   return <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: SPACING.md, paddingBottom: SPACING.xxxl }}>
     {header}
-    {data && <AppCard tone="plain" style={{ gap: SPACING.sm }}>
+    {data && !historyOnly && <AppCard tone="plain" style={{ gap: SPACING.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, flex: 1 }}>
           <Droplet color={COLORS.hydration} size={24} accessible={false}/>
@@ -100,26 +102,40 @@ function WaterJournal({ userId, header }: { userId: string; header?: ReactNode }
       {offset === 0 && <>
         <WaterForm compact onSaved={reload}/>
       </>}
-      {offset === 0 && <WaterReminderSettings/>}
     </AppCard>}
     {loading && <AppText>Đang tải nhật ký nước…</AppText>}
     {!!error && <><AppText color={COLORS.danger}>{error}</AppText><AppButton title="Tải lại nhật ký nước" onPress={reload}/></>}
     {!!message && <AppText color={COLORS.danger}>{message}</AppText>}
+    {historyOnly && <>
     <AppText variant="subtitle" weight="bold">Nhật ký nước uống</AppText>
-    <View style={{ flexDirection: 'row', gap: SPACING.sm, flexWrap: 'wrap' }}>
-      <AppButton title="Ngày trước" variant="outline" disabled={deleting} onPress={() => setOffset(value => value - 1)}/>
-      <AppButton title="Ngày sau" variant="outline" disabled={offset === 0 || deleting} onPress={() => setOffset(value => Math.min(value + 1, 0))}/>
-      <AppButton title="Hôm nay" variant="outline" disabled={offset === 0 || deleting} onPress={() => setOffset(0)}/>
+    <View style={{ flexDirection: 'row', gap: SPACING.xs }}>
+      <AppButton title="Trước" variant="outline" disabled={deleting} onPress={() => setOffset(value => value - 1)} style={{ flex: 1, paddingHorizontal: SPACING.xs }}/>
+      <AppButton title="Sau" variant="outline" disabled={offset === 0 || deleting} onPress={() => setOffset(value => Math.min(value + 1, 0))} style={{ flex: 1, paddingHorizontal: SPACING.xs }}/>
+      <AppButton title="Hôm nay" variant="outline" disabled={offset === 0 || deleting} onPress={() => setOffset(0)} style={{ flex: 1, paddingHorizontal: SPACING.xs}}/>
     </View>
     {data && <>
-      <AppCard tone="plain"><AppText weight="bold">{data.dateKey} · Tổng: {data.total} ml</AppText></AppCard>
-      {!data.items.length && <AppText>Chưa ghi nước uống trong ngày này.</AppText>}
-      {data.items.map(item => <AppCard key={item.id} tone="plain" style={{ gap: SPACING.sm }}>
+      <AppCard tone="mint" style={{ gap: SPACING.sm }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md }}>
+          <View style={{ flex: 1, gap: SPACING.sm }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}>
+              <Droplet color={COLORS.hydration} size={24} accessible={false}/>
+              <AppText variant="subtitle" weight="bold" color={COLORS.hydration}>Nước uống {offset === 0 ? 'hôm nay' : data.dateKey}</AppText>
+            </View>
+            <AppText variant="heading" weight="bold" color={COLORS.hydration}>{visibleTotal} / {data.target ?? '—'} ml</AppText>
+            <WaterProgressLine total={visibleTotal} target={data.target}/>
+            <AppText variant="bodySmall" color={COLORS.textSecondary}>{data.target ? `${Math.round(visibleTotal / data.target * 100)}% mục tiêu nước · ` : ''}{visibleItems.length} lần ghi</AppText>
+          </View>
+          <Image source={require('../../../assets/brand/icon.png')} accessible={false} style={{ width: 64, height: 64, borderRadius: RADIUS.xl }}/>
+        </View>
+      </AppCard>
+      {!visibleItems.length && <AppText>Chưa ghi nước uống trong ngày này.</AppText>}
+      {visibleItems.map(item => <AppCard key={item.id} tone="plain" style={{ gap: SPACING.sm }}>
         <AppText weight="bold" color={COLORS.hydration}>{item.amount_ml} ml</AppText>
         <AppText>{new Date(item.occurred_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', ...(data.zone ? { timeZone: data.zone } : {}) })}</AppText>
         <AppText color={COLORS.textSecondary}>Nguồn: {item.source === 'notification' ? 'Thông báo' : 'Ghi thủ công'}</AppText>
         <AppButton title="Xóa nước" variant="softDanger" disabled={deleting} onPress={() => remove(item)}/>
       </AppCard>)}
+    </>}
     </>}
   </ScrollView>;
 }

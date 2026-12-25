@@ -12,7 +12,7 @@ import { ACTIVITY_TYPE_LABELS, ACTIVITY_SOURCE_LABELS, ActivityType, activityTyp
 import { formatTime, formatMinutes } from "../../../utils/format";
 import { useAuth } from "../../auth/hooks/useAuth";
 
-export default function ActivityListScreen({ header, onEdit }: { header?: ReactNode; onEdit?: (a: Activity) => void }) {
+export default function ActivityListScreen({ header, onEdit, updatedActivity }: { header?: ReactNode; onEdit?: (a: Activity) => void; updatedActivity?: Activity | null }) {
   const { responsive } = useAppTheme();
   const { user } = useAuth();
   const [items, setItems] = useState<Activity[]>([]);
@@ -62,7 +62,8 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
     load();
   };
 
-  const visibleItems = typeFilter === "all" ? items : items.filter(item => item.activityType === typeFilter);
+  const currentItems = updatedActivity ? items.map(item => item.id === updatedActivity.id ? updatedActivity : item) : items;
+  const visibleItems = typeFilter === "all" ? currentItems : currentItems.filter(item => item.activityType === typeFilter);
   const total = visibleItems.reduce((sum, item) => sum + item.durationMinutes, 0);
   const changePeriod = (next: ActivityHistoryPeriod) => {
     setPeriod(next);
@@ -75,7 +76,7 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
       {
         text: "Xóa", style: "destructive",
         onPress: async () => {
-          try { await activityRepo.remove(a.id); reload(); }
+          try { await activityRepo.remove(a.id); setItems(current => current.filter(item => item.id !== a.id)); }
           catch (e: any) { setError(e?.message ?? "Không xóa được."); }
         },
       },
