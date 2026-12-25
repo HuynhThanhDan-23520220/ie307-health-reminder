@@ -3,12 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Easing, Image, ScrollView, View } from 'react-native';
 import Droplet from 'lucide-react-native/icons/droplet';
 import { AppButton, AppCard, AppInput, AppText, HistoryDateNavigation } from '../../components';
-import { COLORS, RADIUS, SPACING } from '../../theme';
+import { COLORS, RADIUS, SPACING, useAppTheme } from '../../theme';
 import { useAuth } from '../auth/hooks/useAuth';
 import { saveWaterTarget } from '../goals/goals.service';
 import { useWaterDay } from './useWaterDay';
 import { WaterForm } from './WaterForm';
 import { waterRepo, type WaterLog } from './waterRepo';
+import Trash2 from 'lucide-react-native/icons/trash-2';
 
 export function WaterLogScreen({ header, historyOnly = false }: { header?: ReactNode; historyOnly?: boolean } = {}) {
   const { user } = useAuth();
@@ -18,6 +19,7 @@ export function WaterLogScreen({ header, historyOnly = false }: { header?: React
 }
 
 function WaterJournal({ userId, header, historyOnly }: { userId: string; header?: ReactNode; historyOnly: boolean }) {
+  const { responsive } = useAppTheme();
   const [offset, setOffset] = useState(0);
   const { data, loading, error, reload } = useWaterDay(userId, offset);
   const [message, setMessage] = useState('');
@@ -136,7 +138,7 @@ function WaterJournal({ userId, header, historyOnly }: { userId: string; header?
         <AppText weight="bold" color={COLORS.hydration}>{item.amount_ml} ml</AppText>
         <AppText>{new Date(item.occurred_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', ...(data.zone ? { timeZone: data.zone } : {}) })}</AppText>
         <AppText color={COLORS.textSecondary}>Nguồn: {item.source === 'notification' ? 'Thông báo' : 'Ghi thủ công'}</AppText>
-        <AppButton title="Xóa" variant="softDanger" disabled={deleting} onPress={() => remove(item)}/>
+        <AppButton title="Xóa" icon={responsive.useTwoColumnRow ? Trash2 : undefined} variant="softDanger" disabled={deleting} onPress={() => remove(item)} style={{ paddingHorizontal: SPACING.xs, minHeight: 48 }}/>
       </AppCard>)}
     </>}
     </>}

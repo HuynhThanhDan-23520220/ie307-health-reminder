@@ -2,12 +2,14 @@ import type { ReactNode } from 'react';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, Image, ScrollView, View } from 'react-native';
 import { AppButton, AppCard, AppInput, AppText, HistoryDateNavigation } from '../../components';
-import { COLORS, SPACING } from '../../theme';
+import { COLORS, SPACING, useAppTheme } from '../../theme';
 import { useAuth } from '../auth/hooks/useAuth';
 import { useFocusDay } from './useFocusDay';
 import { durationLabel } from './focusSessionSchema';
 import { focusSessionRepo, type FocusSessionRow } from './focusSessionRepo';
 import Clock from 'lucide-react-native/icons/clock';
+import Pencil from 'lucide-react-native/icons/pencil';
+import Trash2 from 'lucide-react-native/icons/trash-2';
 
 export function FocusSessionListScreen({ header, onEdit, updatedSession }: { header?: ReactNode; onEdit?: (session: FocusSessionRow) => void; updatedSession?: FocusSessionRow | null } = {}) {
   const { user } = useAuth();
@@ -15,6 +17,7 @@ export function FocusSessionListScreen({ header, onEdit, updatedSession }: { hea
 }
 
 function FocusJournal({ userId, header, onEdit, updatedSession }: { userId: string; header?: ReactNode; onEdit?: (session: FocusSessionRow) => void; updatedSession?: FocusSessionRow | null }) {
+  const { responsive } = useAppTheme();
   const [offset, setOffset] = useState(0);
   const { data, loading, error, reload } = useFocusDay(userId, offset);
   const [deleting, setDeleting] = useState(false);
@@ -67,8 +70,8 @@ function FocusJournal({ userId, header, onEdit, updatedSession }: { userId: stri
         <AppText>{format(item.started_at, data.zone)} – {format(item.ended_at, data.zone)}</AppText>
         <AppText color={COLORS.textSecondary}>Nghỉ: {durationLabel(item.break_duration_seconds)} · {item.break_count} lượt</AppText>
         <View style={{ flexDirection: 'row', gap: SPACING.sm }}>
-          <AppButton title="Sửa" variant="outline" disabled={deleting} onPress={() => onEdit?.(item)} style={{ flex: 1 }}/>
-          <AppButton title="Xóa" variant="softDanger" disabled={deleting} onPress={() => remove(item)} style={{ flex: 1 }}/>
+          <AppButton title="Sửa" icon={responsive.useTwoColumnRow ? Pencil : undefined} variant="outline" disabled={deleting} onPress={() => onEdit?.(item)} style={{ flex: 1, paddingHorizontal: SPACING.xs, minHeight: 48 }}/>
+          <AppButton title="Xóa" icon={responsive.useTwoColumnRow ? Trash2 : undefined} variant="softDanger" disabled={deleting} onPress={() => remove(item)} style={{ flex: 1, paddingHorizontal: SPACING.xs, minHeight: 48 }}/>
         </View>
       </AppCard>)}
     </>}
