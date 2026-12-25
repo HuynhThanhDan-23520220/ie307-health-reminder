@@ -9,7 +9,6 @@ import { saveWaterTarget } from '../goals/goals.service';
 import { useWaterDay } from './useWaterDay';
 import { WaterForm } from './WaterForm';
 import { waterRepo, type WaterLog } from './waterRepo';
-import { WaterReminderSettings } from './WaterReminderSettings';
 
 export function WaterLogScreen({ header }: { header?: ReactNode } = {}) {
   const { user } = useAuth();
@@ -100,7 +99,6 @@ function WaterJournal({ userId, header }: { userId: string; header?: ReactNode }
       {offset === 0 && <>
         <WaterForm compact onSaved={reload}/>
       </>}
-      {offset === 0 && <WaterReminderSettings/>}
     </AppCard>}
     {loading && <AppText>Đang tải nhật ký nước…</AppText>}
     {!!error && <><AppText color={COLORS.danger}>{error}</AppText><AppButton title="Tải lại nhật ký nước" onPress={reload}/></>}
