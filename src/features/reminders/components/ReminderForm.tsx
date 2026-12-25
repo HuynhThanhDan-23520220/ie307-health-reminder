@@ -52,9 +52,8 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
   const [mode, setMode] = useState(initialOptions?.schedule_type ?? DEFAULT_OPTIONS.schedule_type);
   const [end, setEnd] = useState(initialOptions?.end_time?.slice(0, 5) ?? '17:00');
   const [interval, setInterval] = useState(String(initialOptions?.interval_minutes ?? 60));
-  const [quiet, setQuiet] = useState(!!initialOptions?.quiet_start_time);
-  const [quietStart, setQuietStart] = useState(initialOptions?.quiet_start_time?.slice(0, 5) ?? '12:00');
-  const [quietEnd, setQuietEnd] = useState(initialOptions?.quiet_end_time?.slice(0, 5) ?? '13:00');
+
+  const overnight = mode === 'interval' && end < time;
 
   const choice = (label: string, active: boolean, select: () => void) => (
     <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: active }} disabled={saving}
@@ -79,16 +78,11 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
       {mode === 'interval' && <>
         <AppText weight="600" style={styles.fieldHint}>Giờ kết thúc</AppText>
         <ReminderTimePicker value={end} onChange={setEnd} disabled={saving} accessibilityLabel="Chọn giờ kết thúc" />
+        {overnight && <AppText variant="bodySmall" color={COLORS.textSecondary}>
+          Kết thúc vào ngày hôm sau. Ngày chọn bên dưới là ngày bắt đầu.
+        </AppText>}
         <AppText weight="600" style={styles.fieldHint}>Khoảng lặp (phút)</AppText>
         <TextInput accessibilityLabel="Khoảng lặp (phút)" value={interval} onChangeText={setInterval} keyboardType="number-pad" editable={!saving} style={styles.input} />
-      </>}
-      <AppText weight="600" style={styles.fieldHint}>Giờ yên lặng</AppText>
-      <View style={styles.choices}>{choice('Không bật', !quiet, () => setQuiet(false))}{choice('Bật giờ yên lặng', quiet, () => setQuiet(true))}</View>
-      {quiet && <>
-        <AppText weight="600" style={styles.fieldHint}>Bắt đầu giờ yên lặng</AppText>
-        <ReminderTimePicker value={quietStart} onChange={setQuietStart} disabled={saving} accessibilityLabel="Chọn giờ bắt đầu yên lặng" />
-        <AppText weight="600" style={styles.fieldHint}>Kết thúc giờ yên lặng</AppText>
-        <ReminderTimePicker value={quietEnd} onChange={setQuietEnd} disabled={saving} accessibilityLabel="Chọn giờ kết thúc yên lặng" />
       </>}
       <AppText variant="bodySmall" weight="600" style={styles.fieldHint}>
         Ngày lặp trong tuần
@@ -134,8 +128,6 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
             reminder_type: type, schedule_type: mode,
             end_time: mode === 'interval' ? `${end}:00` : null,
             interval_minutes: mode === 'interval' ? Number(interval) : null,
-            quiet_start_time: quiet ? `${quietStart}:00` : null,
-            quiet_end_time: quiet ? `${quietEnd}:00` : null,
           })}
         />
         {onCancel && <AppButton title="Hủy" variant="outline" disabled={saving} onPress={onCancel} />}

@@ -26,7 +26,7 @@ const tabIcons = {
   ProfileAuthTab: UserRound,
 };
 
-export const AppNavigator: React.FC = () => {
+export const AppNavigator: React.FC<{ userId?: string }> = ({ userId }) => {
   const { responsive, fontsLoaded, getFontSize, reduceMotion } = useAppTheme();
   const { fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -36,7 +36,7 @@ export const AppNavigator: React.FC = () => {
   const discardUnsavedActivity = useRef<() => void>(() => {});
   const isEditingReminder = useRef(false);
   const discardReminderEdit = useRef<() => void>(() => {});
-  useNotificationEvents(); // [TV4] nghe sự kiện thông báo & mở đúng màn hình
+  useNotificationEvents(userId); // [TV4] nghe sự kiện thông báo & mở đúng màn hình
 
   // [TV4] Đang sửa lịch nhắc mà rời tab Lịch nhắc → hỏi trước, giống cảnh báo của tab Nhật ký.
   const confirmDiscardReminder = useCallback((proceed: () => void) => {

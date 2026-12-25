@@ -31,11 +31,11 @@ async function openFromResponse(response: Notifications.NotificationResponse) {
  * - Đồng bộ lịch nhắc từ Supabase khi đăng nhập/mở app và mỗi lần quay lại app.
  * - Mở đúng màn hình khi người dùng chạm vào thông báo (kể cả khi app đang tắt hẳn).
  */
-export function useNotificationEvents() {
+export function useNotificationEvents(userId?: string) {
   useEffect(() => {
     if (Platform.OS === 'web') return undefined; // expo-notifications không hỗ trợ lịch nhắc trên web
     // AppNavigator chỉ hiện sau khi đăng nhập và tạo mới theo từng tài khoản → chạy ở đây là đúng lúc.
-    const autoSync = createAutoSync();
+    const autoSync = createAutoSync(userId);
     let ready = false;
     let active = true;
     void ensureNotificationSetup().then(() => {
@@ -77,5 +77,5 @@ export function useNotificationEvents() {
       received.remove();
       subscription.remove();
     };
-  }, []);
+  }, [userId]);
 }

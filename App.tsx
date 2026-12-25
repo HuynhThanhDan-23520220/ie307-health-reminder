@@ -21,7 +21,7 @@ function Root() {
     return <AuthTestScreen />;
   }
 
-  return <AppNavigator key={session.user.id} />;
+  return <AppNavigator key={session.user.id} userId={session.user.id} />;
 }
 
 export default function App() {

@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import { quietHoursSchema } from './quietHours';
 
 export const profilePreferencesSchema = z.object({
   focus_duration_minutes: z.number().int().min(1).max(1440),
   break_duration_minutes: z.number().int().min(1).max(1440),
   snooze_minutes: z.number().int().min(1).max(1440),
+  quiet_hours: quietHoursSchema,
 });
 
 export type ProfilePreferences = z.infer<typeof profilePreferencesSchema>;
@@ -12,6 +14,7 @@ export const DEFAULT_PROFILE_PREFERENCES: ProfilePreferences = {
   focus_duration_minutes: 45,
   break_duration_minutes: 5,
   snooze_minutes: 5,
+  quiet_hours: [],
 };
 
 const minutes = z.string().trim().refine(value => /^\d+$/.test(value)
@@ -41,6 +44,7 @@ export const profileFormSchema = z.object({
   focus_duration_minutes: minutes,
   break_duration_minutes: minutes,
   snooze_minutes: minutes,
+  quiet_hours: quietHoursSchema,
 });
 
 export type ProfileFormValues = z.infer<typeof profileFormSchema>;

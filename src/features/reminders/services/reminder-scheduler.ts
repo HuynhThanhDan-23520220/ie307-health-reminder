@@ -12,7 +12,8 @@ import {
 import { getReminderSound, reminderChannelOptions } from './notification-channel';
 import { nextOccurrence, refreshRepeatsNow, stopRepeatsNow } from './reminder-repeats';
 import type { ReminderSchedule } from './reminder-api';
-import { assertWeeklyCapacity, dailyReminderMinutes, isQuiet, minuteOfDay, type ReminderOptions, MAX_WEEKLY_REMINDERS } from '../reminder-schema';
+import { assertWeeklyCapacity, dailyReminderOccurrences, resolveReminderDay, type ReminderOptions, MAX_WEEKLY_REMINDERS } from '../reminder-schema';
+import { isQuietAt, nextAllowedTime, type QuietHour } from '../../profile/quietHours';
 import { readCachedProfilePreferences } from '../../profile/profile.service';
 
 export { nextOccurrence };
@@ -31,14 +32,14 @@ export function toExpoWeekday(isoDay: number) {
 export function buildReminderContent(
   schedule: Pick<ReminderSchedule, 'id' | 'user_id'> & Partial<ReminderOptions>,
   /** `minute`: phút trong ngày của lịch tuần; `occurrence`: thời điểm (ms) của thông báo 1 lần. */
-  when: { minute: number } | { occurrence: number },
+  when: { minute: number; isoDay?: number } | { occurrence: number },
 ): Notifications.NotificationContentInput {
   const water = schedule.reminder_type === 'water';
   return {
     title: water ? 'Đến giờ uống nước! 💧' : 'Đến giờ giải lao rồi! 🧘',
     body: water ? 'Đừng quên uống nước nhé.' : 'Đứng dậy vươn vai hoặc đi bộ vài phút nhé.',
     data: { kind: 'reminder', scheduleId: schedule.id, userId: schedule.user_id,
-      reminderType: water ? 'water' : 'activity', quietStart: schedule.quiet_start_time ?? null, quietEnd: schedule.quiet_end_time ?? null,
+      reminderType: water ? 'water' : 'activity',
       ...when, ...(water ? { url: WATER_DEEP_LINK } : {}) },
     categoryIdentifier: water ? WATER_REMINDER_CATEGORY_ID : REMINDER_CATEGORY_ID,
     sound: getReminderSound(),
@@ -60,6 +61,8 @@ function enqueue<T>(job: () => Promise<T>): Promise<T> {
 let localRevision = 0;
 /** Tăng khi đăng xuất → lần đồng bộ đang chạy dở phải dừng, không đặt lại lịch của tài khoản cũ. */
 let logoutEpoch = 0;
+// Thay đổi giờ yên lặng khiến kết quả đồng bộ đã tải trước đó không còn hợp lệ.
+export function invalidateReminderSync() { localRevision += 1; }
 export const getSyncMarker = () => ({ revision: localRevision, epoch: logoutEpoch });
 export type SyncMarker = ReturnType<typeof getSyncMarker>;
 
@@ -110,7 +113,7 @@ async function cancelScheduleNow(scheduleId: string) {
 export function applySchedule(schedule: ReminderSchedule) {
   localRevision += 1;
   return enqueue(async () => {
-    await applyScheduleNow(schedule);
+    await applyScheduleNow(schedule, (await readCachedProfilePreferences(schedule.user_id)).quiet_hours);
     await refreshRepeats();
   });
 }
@@ -120,31 +123,35 @@ const isRollingWater = (s: ReminderSchedule) => s.reminder_type === 'water' && s
 
 /** Danh sách thông báo WEEKLY cần có trên máy cho 1 lịch đang bật. */
 type WeeklyRequest = Notifications.NotificationRequestInput & { identifier: string };
-function weeklyRequests(schedule: ReminderSchedule): WeeklyRequest[] {
+function weeklyRequests(schedule: ReminderSchedule, quietHours: readonly QuietHour[]): WeeklyRequest[] {
   if (!schedule.enabled || isRollingWater(schedule)) return [];
-  return schedule.days_of_week.flatMap((isoDay) => dailyReminderMinutes(schedule.local_time, schedule).map((m): WeeklyRequest => ({
-    // Đặt lại với cùng identifier sẽ THAY THẾ lịch cũ, không tạo bản trùng.
-    identifier: reminderNotificationId(schedule.id, isoDay) + (schedule.schedule_type === 'interval' ? `:${m}` : ''),
-    content: buildReminderContent(schedule, { minute: m }),
-    trigger: {
-      type: SchedulableTriggerInputTypes.WEEKLY,
-      weekday: toExpoWeekday(isoDay),
-      hour: Math.floor(m / 60),
-      minute: m % 60,
-      ...reminderChannelOptions(),
-    },
-  })));
+  const occurrences = dailyReminderOccurrences(schedule.local_time, schedule, quietHours);
+  return schedule.days_of_week.flatMap(startDay => occurrences.map(({ minute, dayOffset }): WeeklyRequest => {
+    const isoDay = resolveReminderDay(startDay, dayOffset);
+    return {
+      // ID và trigger dùng ngày thực tế (mốc sau nửa đêm thuộc ngày kế tiếp).
+      identifier: reminderNotificationId(schedule.id, isoDay) + (schedule.schedule_type === 'interval' ? `:${minute}` : ''),
+      content: buildReminderContent(schedule, { minute, isoDay }),
+      trigger: {
+        type: SchedulableTriggerInputTypes.WEEKLY,
+        weekday: toExpoWeekday(isoDay),
+        hour: Math.floor(minute / 60),
+        minute: minute % 60,
+        ...reminderChannelOptions(),
+      },
+    };
+  }));
 }
 
-async function applyScheduleNow(schedule: ReminderSchedule) {
-  assertWeeklyCapacity([schedule]);
+async function applyScheduleNow(schedule: ReminderSchedule, quietHours: readonly QuietHour[]) {
+  assertWeeklyCapacity([schedule], quietHours);
   await cancelScheduleNow(schedule.id);
   if (!schedule.enabled) return;
   if (isRollingWater(schedule)) {
-    await applyWaterIntervalWindow(schedule);
+    await applyWaterIntervalWindow(schedule, quietHours);
     return;
   }
-  const requests = weeklyRequests(schedule);
+  const requests = weeklyRequests(schedule, quietHours);
   const pending = await Notifications.getAllScheduledNotificationsAsync();
   if (pending.filter(n => n.identifier.startsWith('rem:')).length + requests.length > MAX_WEEKLY_REMINDERS) throw new Error('Vượt giới hạn mốc nhắc đang chờ trên máy.');
   try {
@@ -159,22 +166,25 @@ async function applyScheduleNow(schedule: ReminderSchedule) {
  * Giữ các lần nhắc nước tiếp theo trong giới hạn hàng đợi local notification của thiết bị.
  * `sharedBy`: số lịch nước còn phải đặt, để lịch đầu không chiếm hết chỗ của lịch sau.
  */
-async function applyWaterIntervalWindow(schedule: ReminderSchedule, sharedBy = 1) {
+async function applyWaterIntervalWindow(schedule: ReminderSchedule, quietHours: readonly QuietHour[], sharedBy = 1) {
+  const occurrences = dailyReminderOccurrences(schedule.local_time, schedule, quietHours);
+  if (!occurrences.length) return;
   const pending = await Notifications.getAllScheduledNotificationsAsync();
   const queued = pending.filter(notification => notification.identifier.startsWith('rem:')).length;
   const capacity = Math.ceil(Math.max(0, MAX_WEEKLY_REMINDERS - queued) / sharedBy);
   if (capacity === 0) throw new Error('Hết chỗ cho lịch thông báo đang chờ. Hãy giảm lịch nhắc khác rồi thử lại.');
 
-  const minutes = dailyReminderMinutes(schedule.local_time, schedule);
   const now = new Date(Date.now());
   const upcoming: Date[] = [];
-  for (let dayOffset = 0; dayOffset < 14 && upcoming.length < capacity; dayOffset++) {
+  // Bắt đầu từ hôm qua để không bỏ sót phần sau nửa đêm của lịch hôm qua.
+  for (let startOffset = -1; startOffset < 14 && upcoming.length < capacity; startOffset++) {
     const date = new Date(now);
-    date.setDate(date.getDate() + dayOffset);
+    date.setDate(date.getDate() + startOffset);
     const isoDay = date.getDay() === 0 ? 7 : date.getDay();
     if (!schedule.days_of_week.includes(isoDay)) continue;
-    for (const minute of minutes) {
+    for (const { minute, dayOffset } of occurrences) {
       const occurrence = new Date(date);
+      occurrence.setDate(occurrence.getDate() + dayOffset);
       occurrence.setHours(Math.floor(minute / 60), minute % 60, 0, 0);
       if (occurrence.getTime() > now.getTime()) upcoming.push(occurrence);
       if (upcoming.length >= capacity) break;
@@ -201,12 +211,16 @@ const isTestReminder = (identifier: string) => /^(rem|snooze):test-/.test(identi
  * - 'stale': người dùng vừa sửa lịch trong lúc tải → danh sách đã cũ, cần tải lại;
  * - 'logged-out': đã đăng xuất → bỏ, không đặt gì.
  */
-export function syncAllSchedules(schedules: ReminderSchedule[], marker: SyncMarker = getSyncMarker()) {
+export function syncAllSchedules(schedules: ReminderSchedule[], marker: SyncMarker = getSyncMarker(), profileQuietHours?: readonly QuietHour[]) {
   return enqueue(async (): Promise<'done' | 'stale' | 'logged-out'> => {
     if (marker.epoch !== logoutEpoch) return 'logged-out';
     if (marker.revision !== localRevision) return 'stale';
-    assertWeeklyCapacity(schedules);
-    const wanted = schedules.flatMap(weeklyRequests);
+    const quietHours = profileQuietHours ?? (schedules.length
+      ? (await readCachedProfilePreferences(schedules[0].user_id)).quiet_hours : []);
+    if (marker.epoch !== logoutEpoch) return 'logged-out';
+    if (marker.revision !== localRevision) return 'stale';
+    assertWeeklyCapacity(schedules, quietHours);
+    const wanted = schedules.flatMap(schedule => weeklyRequests(schedule, quietHours));
     const wantedIds = new Set(wanted.map((r) => r.identifier));
     for (const s of schedules) if (s.enabled) wantedIds.add(snoozeNotificationId(s.id));
 
@@ -215,6 +229,21 @@ export function syncAllSchedules(schedules: ReminderSchedule[], marker: SyncMark
       (id.startsWith('rem:') || id.startsWith('snooze:')) && !isTestReminder(id) && !wantedIds.has(id));
     await Promise.all(outdated.map((id) => Notifications.cancelScheduledNotificationAsync(id)));
 
+    // Lượt hoãn chờ có thể đã được đặt trước khi thay đổi giờ yên lặng.
+    for (const notification of scheduled) {
+      if (!notification.identifier.startsWith('snooze:') || isTestReminder(notification.identifier) || !wantedIds.has(notification.identifier)) continue;
+      const data = notification.content?.data;
+      if (typeof data?.occurrence !== 'number' || !isQuietAt(new Date(data.occurrence), quietHours)) continue;
+      const target = nextAllowedTime(new Date(Math.max(data.occurrence, Date.now())), quietHours);
+      await Notifications.cancelScheduledNotificationAsync(notification.identifier);
+      if (marker.epoch !== logoutEpoch) return 'logged-out';
+      const schedule = schedules.find(s => snoozeNotificationId(s.id) === notification.identifier);
+      if (target && schedule) await Notifications.scheduleNotificationAsync({
+        identifier: notification.identifier,
+        content: buildReminderContent(schedule, { occurrence: target.getTime() }),
+        trigger: { type: SchedulableTriggerInputTypes.DATE, date: target.getTime(), ...reminderChannelOptions() },
+      });
+    }
     for (const request of wanted) {
       if (marker.epoch !== logoutEpoch) return 'logged-out';
       await Notifications.scheduleNotificationAsync(request);
@@ -222,7 +251,7 @@ export function syncAllSchedules(schedules: ReminderSchedule[], marker: SyncMark
     const rolling = schedules.filter((s) => s.enabled && isRollingWater(s));
     for (const [index, schedule] of rolling.entries()) {
       if (marker.epoch !== logoutEpoch) return 'logged-out';
-      await applyWaterIntervalWindow(schedule, rolling.length - index);
+      await applyWaterIntervalWindow(schedule, quietHours, rolling.length - index);
     }
     await refreshRepeats();
     return 'done';
@@ -251,10 +280,11 @@ export function scheduleSnooze(scheduleId: string, userId: string, options: Part
 
 async function scheduleSnoozeNow(scheduleId: string, userId: string, options: Partial<ReminderOptions>) {
   const preferences = await readCachedProfilePreferences(userId);
-  const target = new Date(Date.now() + (preferences.snooze_minutes ?? SNOOZE_MINUTES) * 60 * 1000);
-  if (isQuiet(target.getHours() * 60 + target.getMinutes(), options.quiet_start_time, options.quiet_end_time)) {
-    const end = minuteOfDay(options.quiet_end_time!);
-    target.setHours(Math.floor(end / 60), end % 60, 0, 0);
+  const desired = new Date(Date.now() + (preferences.snooze_minutes ?? SNOOZE_MINUTES) * 60 * 1000);
+  const target = scheduleId.startsWith('test-') ? desired : nextAllowedTime(desired, preferences.quiet_hours);
+  if (!target) {
+    await Notifications.cancelScheduledNotificationAsync(snoozeNotificationId(scheduleId));
+    return;
   }
   await Notifications.scheduleNotificationAsync({
     identifier: snoozeNotificationId(scheduleId),

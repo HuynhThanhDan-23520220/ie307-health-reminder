@@ -142,7 +142,7 @@ test('mở tab Tài khoản, đọc hồ sơ theo UID và về form đăng nhậ
     data: { session: { access_token: 'test-access', refresh_token: 'test-refresh', token_type: 'bearer', expires_in: 3600, user } }, error: null,
   });
   const profile = { user_id: user.id, display_name: 'Hồ sơ thử', birth_date: null, avatar_url: null,
-    time_zone: 'Asia/Ho_Chi_Minh', focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 5,
+    time_zone: 'Asia/Ho_Chi_Minh', focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 5, quiet_hours: [],
     created_at: '', updated_at: '' };
   const eq = jest.fn().mockResolvedValue({ data: [profile], error: null });
   const select = jest.fn(() => ({ eq }));
@@ -172,13 +172,46 @@ test('mở tab Tài khoản, đọc hồ sơ theo UID và về form đăng nhậ
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu hồ sơ' }));
   expect(await screen.findByText('Đã lưu hồ sơ thành công.')).toBeOnTheScreen();
   expect(update).toHaveBeenCalledWith({ display_name: 'Tên mới', birth_date: null, time_zone: 'Asia/Ho_Chi_Minh',
-    focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 10 });
+    focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 10, quiet_hours: [] });
   expect(updateEq).toHaveBeenCalledWith('user_id', user.id);
   expect(screen.getByText('Tên mới')).toBeOnTheScreen();
-  expect(await readCachedProfilePreferences(user.id)).toEqual({ focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 10 });
-  expect(await readCachedProfilePreferences('another-user')).toEqual({ focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 5 });
+  expect(await readCachedProfilePreferences(user.id)).toEqual({ focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 10, quiet_hours: [] });
+  expect(await readCachedProfilePreferences('another-user')).toEqual({ focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 5, quiet_hours: [] });
   await fireEvent.press(screen.getByRole('button', { name: 'Đăng xuất' }));
   expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
   expect(screen.queryByText(/Hồ sơ thử/)).toBeNull();
   expect(screen.getByLabelText('Email')).toBeOnTheScreen();
+});
+
+test('lưu nhiều giờ yên lặng từ tùy chọn nhắc nhở, cache theo UID và đồng bộ lịch', async () => {
+  const user = { id: 'quiet-profile-user', email: 'test@example.com', aud: 'authenticated', created_at: '', app_metadata: {}, user_metadata: {} };
+  jest.mocked(supabase.auth.getSession).mockResolvedValue({
+    data: { session: { access_token: 'test-access', refresh_token: 'test-refresh', token_type: 'bearer', expires_in: 3600, user } }, error: null,
+  });
+  const night = { name: 'Nghỉ đêm', start_time: '22:00', end_time: '06:00', enabled: true };
+  let profile = { user_id: user.id, display_name: 'Kiểm thử giờ yên lặng', birth_date: null, avatar_url: null,
+    time_zone: 'Asia/Ho_Chi_Minh', focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 5,
+    quiet_hours: [night], created_at: '', updated_at: '' };
+  const eq = jest.fn(async () => ({ data: [profile], error: null }));
+  const order = jest.fn(async () => ({ data: [], error: null }));
+  const update = jest.fn((payload) => {
+    profile = { ...profile, ...payload };
+    return { eq: () => ({ select: async () => ({ data: [profile], error: null }) }) };
+  });
+  (supabase.from as jest.Mock).mockImplementation((table) => table === 'profiles'
+    ? { select: () => ({ eq }), update } : { select: () => ({ order }) });
+  await render(<App />);
+  await fireEvent.press(await screen.findByRole('button', { name: /^Tài khoản, tab/ }));
+  expect(await screen.findByText('Nghỉ đêm')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa hồ sơ' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Thêm giờ yên lặng' }));
+  await fireEvent.changeText(screen.getByLabelText('Tên khung giờ 2'), 'Nghỉ trưa');
+  await fireEvent(screen.getByLabelText('Bật giờ yên lặng 1'), 'valueChange', false);
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu hồ sơ' }));
+  expect(await screen.findByText('Đã lưu hồ sơ thành công.')).toBeOnTheScreen();
+  const expected = [{ ...night, enabled: false }, { name: 'Nghỉ trưa', start_time: '12:00', end_time: '13:00', enabled: true }];
+  expect(update).toHaveBeenCalledWith(expect.objectContaining({ quiet_hours: expected }));
+  expect((await readCachedProfilePreferences(user.id)).quiet_hours).toEqual(expected);
+  expect(order).toHaveBeenCalled();
+  expect(await screen.findByText('Nghỉ trưa')).toBeOnTheScreen();
 });
