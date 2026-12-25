@@ -54,6 +54,20 @@ export function dailyReminderOccurrences(time: string, options: Partial<Reminder
   return result;
 }
 
+/**
+ * Lịch có bị giờ yên lặng chặn hết không? Trả về câu báo lỗi, hoặc null nếu vẫn còn mốc được nhắc.
+ * Không chặn từ lúc lưu thì người dùng sẽ có một lịch "Đang bật" mà không bao giờ nhắc.
+ */
+export function quietConflict(time: string, options: Partial<ReminderOptions>, quietHours: readonly QuietHour[]): string | null {
+  if (dailyReminderOccurrences(time, options, quietHours).length > 0) return null;
+  if (options.schedule_type === 'interval') {
+    return 'Mọi mốc nhắc của lịch này đều nằm trong giờ yên lặng. Hãy đổi khung giờ, hoặc sửa giờ yên lặng ở trang Tài khoản.';
+  }
+  const hour = quietHours.find(item => isQuietMinute(minuteOfDay(time), [item]));
+  const label = hour ? ` "${hour.name}" (${hour.start_time}–${hour.end_time})` : '';
+  return `${time.slice(0, 5)} nằm trong giờ yên lặng${label} nên sẽ không nhắc. Hãy chọn giờ khác, hoặc sửa giờ yên lặng ở trang Tài khoản.`;
+}
+
 /** Danh sách phút trong ngày, theo thứ tự của một lượt lịch. */
 export function dailyReminderMinutes(time: string, options: Partial<ReminderOptions> = {}, quietHours: readonly QuietHour[] = []): number[] {
   return dailyReminderOccurrences(time, options, quietHours).map(item => item.minute);

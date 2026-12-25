@@ -13,7 +13,7 @@ import { COLORS, FONTS, RADIUS, SPACING, useAppTheme } from '../../../theme';
 import { readCachedProfilePreferences } from '../../profile/profile.service';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { DAY_LABELS, ReminderForm } from '../components/ReminderForm';
-import { validateSchedule, assertWeeklyCapacity, type ReminderOptions } from '../reminder-schema';
+import { validateSchedule, assertWeeklyCapacity, quietConflict, type ReminderOptions } from '../reminder-schema';
 import { REPEAT_AFTER_MINUTES, TEST_REMINDER_SECONDS } from '../constants';
 import { ReminderEditingContext } from '../reminder-editing-context';
 import {
@@ -54,6 +54,13 @@ const notificationErrorText = (e: unknown) => {
 async function prepareNotifications() {
   try { await ensureNotificationSetup(); }
   catch (e) { throw new Error(notificationErrorText(e)); }
+}
+/** Chặn lịch không bao giờ nhắc (giờ yên lặng che hết) và lịch vượt giới hạn mốc/tuần. */
+async function assertCanSchedule(userId: string, schedule: Pick<ReminderSchedule, 'local_time'> & Partial<ReminderOptions>, all: Parameters<typeof assertWeeklyCapacity>[0]) {
+  const { quiet_hours } = await readCachedProfilePreferences(userId);
+  const conflict = quietConflict(schedule.local_time, schedule, quiet_hours);
+  if (conflict) throw new Error(conflict);
+  assertWeeklyCapacity(all, quiet_hours);
 }
 const byTime = (a: ReminderSchedule, b: ReminderSchedule) => a.local_time.localeCompare(b.local_time);
 
@@ -158,7 +165,7 @@ export const RemindersScreen: React.FC = () => {
     setMessage(null);
     try {
       const payload = { local_time: `${time}:00`, days_of_week: days, ...options };
-      assertWeeklyCapacity([...items, payload], (await readCachedProfilePreferences(userId!)).quiet_hours);
+      await assertCanSchedule(userId!, payload, [...items, payload]);
       // Ghi server TRƯỚC, chỉ đặt thông báo khi server xác nhận.
       const created = await createReminder(payload);
       setItems((prev) => [...prev, created].sort(byTime));
@@ -205,7 +212,7 @@ export const RemindersScreen: React.FC = () => {
 
     let updated: ReminderSchedule;
     try {
-      if (enabled) assertWeeklyCapacity(items.map(x => x.id === item.id ? { ...x, enabled } : x), (await readCachedProfilePreferences(userId!)).quiet_hours);
+      if (enabled) await assertCanSchedule(userId!, item, items.map(x => x.id === item.id ? { ...x, enabled } : x));
       updated = await updateReminder(item.id, { enabled });
       replaceItem(updated);
     } catch (e) {
@@ -252,7 +259,7 @@ export const RemindersScreen: React.FC = () => {
     setItemMessage(item.id, null);
     try {
       const payload = { local_time: `${time}:00`, days_of_week: days, ...options };
-      assertWeeklyCapacity(items.map(x => x.id === item.id ? { ...x, ...payload } : x), (await readCachedProfilePreferences(userId!)).quiet_hours);
+      await assertCanSchedule(userId!, payload, items.map(x => x.id === item.id ? { ...x, ...payload } : x));
       const updated = await updateReminder(item.id, payload);
       replaceItem(updated);
       setEditingId(null);

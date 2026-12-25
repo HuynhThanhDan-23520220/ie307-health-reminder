@@ -1,6 +1,7 @@
 import { journalQuery } from './journalQuery';
 import { NavigationContainer } from '@react-navigation/native';
-import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import ReactNative, { Alert, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { enableScreens } from 'react-native-screens';
@@ -185,6 +186,32 @@ describe('TEST GROUP B – TIME PICKER (UI-02)', () => {
     expect(onChange).toHaveBeenCalledWith('00:35');
   });
 
+  test('bánh xe quay vòng: kéo qua 23 → 00 và 00 → 59, chạm số ở vòng phụ, chỉ đọc mỗi số một lần', async () => {
+    jest.useFakeTimers();
+    const onChange = jest.fn();
+    await render(<LayoutProvider><ReminderTimePicker value="23:00" onChange={onChange} /></LayoutProvider>);
+    await fireEvent.press(screen.getByRole('button', { name: 'Chọn giờ nhắc' }));
+    const stop = async (label: string, row: number) => {
+      const list = screen.getByLabelText(label);
+      await fireEvent(list, 'scrollBeginDrag', { nativeEvent: { contentOffset: { y: row * 48 } } });
+      await fireEvent(list, 'momentumScrollBegin');
+      await fireEvent(list, 'momentumScrollEnd', { nativeEvent: { contentOffset: { y: row * 48 } } });
+      await act(() => jest.advanceTimersByTimeAsync(100));
+    };
+    // Giờ đang ở dòng 48 + 23 = 71; kéo tiếp 2 dòng là 01 giờ. Phút ở dòng 60; kéo ngược 1 dòng là 59.
+    await stop('Danh sách giờ', 73);
+    await stop('Danh sách phút', 59);
+    expect(screen.getByRole('button', { name: '01 giờ' })).toBeSelected();
+    expect(screen.getByRole('button', { name: '59 phút' })).toBeSelected();
+    expect(screen.getAllByRole('button', { name: /^\d\d giờ$/ })).toHaveLength(24);
+    expect(screen.getAllByRole('button', { name: /^\d\d phút$/ })).toHaveLength(60);
+    // Chạm "02" ở vòng phụ đầu tiên cũng chọn được.
+    await fireEvent.press(within(screen.getByLabelText('Danh sách giờ')).getAllByText('02', { includeHiddenElements: true })[0]);
+    expect(screen.getByRole('button', { name: '02 giờ' })).toBeSelected();
+    await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận' }));
+    expect(onChange).toHaveBeenCalledWith('02:59');
+  });
+
   test('không mở khi bị khóa, mở lại dùng giờ mới từ màn hình cha', async () => {
     const onChange = jest.fn();
     const picker = (value: string, disabled = false) => (
@@ -321,6 +348,22 @@ describe('TEST GROUP B – TIME PICKER (UI-02)', () => {
       end_time: null,
       interval_minutes: null,
     });
+  });
+
+  test('giờ cố định trúng giờ yên lặng: báo lỗi và không gửi lên server', async () => {
+    const { insert } = setupReminderMocks();
+    await AsyncStorage.setItem(`littlesteps:profile-preferences:${testUser.id}`, JSON.stringify({
+      quiet_hours: [{ name: 'Họp sáng', start_time: '08:30', end_time: '10:00', enabled: true }],
+    }));
+    await render(
+      <SafeAreaProvider><LayoutProvider><AuthProvider><RemindersScreen /></AuthProvider></LayoutProvider></SafeAreaProvider>,
+    );
+    await screen.findByRole('button', { name: 'Chọn giờ nhắc' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu lịch nhắc' })).toBeEnabled());
+    await fireEvent.press(screen.getByRole('button', { name: 'Lưu lịch nhắc' }));
+    expect(await screen.findByText(/09:00 nằm trong giờ yên lặng "Họp sáng"/)).toBeOnTheScreen();
+    expect(insert).not.toHaveBeenCalled();
+    await AsyncStorage.clear();
   });
 
   test('scroll giờ/phút không có momentum không bị kẹt nút Xác nhận và cập nhật đúng giờ', async () => {
@@ -464,8 +507,8 @@ describe('TEST GROUP B – TIME PICKER (UI-02)', () => {
       const hourList = screen.getByLabelText('Danh sách giờ');
       const minuteList = screen.getByLabelText('Danh sách phút');
 
-      expect(hourList.props.contentOffset).toEqual({ x: 0, y: hh * 48 });
-      expect(minuteList.props.contentOffset).toEqual({ x: 0, y: mm * 48 });
+      expect(hourList.props.contentOffset).toEqual({ x: 0, y: (2 * 24 + hh) * 48 }); // vòng giữa của 5 vòng giờ
+      expect(minuteList.props.contentOffset).toEqual({ x: 0, y: (1 * 60 + mm) * 48 }); // vòng giữa của 3 vòng phút
 
       await fireEvent(hourList, 'layout', { nativeEvent: { layout: { width: 120, height: 240 } } });
       await fireEvent(hourList, 'contentSizeChange', 120, 24 * 48 + 192);

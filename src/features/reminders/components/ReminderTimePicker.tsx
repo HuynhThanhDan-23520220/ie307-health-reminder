@@ -1,4 +1,4 @@
-import React, { ComponentRef, useContext, useEffect, useRef, useState } from 'react';
+import React, { ComponentRef, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   Modal, NativeScrollEvent, NativeSyntheticEvent, Pressable,
   ScrollView, StyleSheet, useWindowDimensions, View,
@@ -54,21 +54,60 @@ interface ColumnProps {
   onMoving: (moving: boolean) => void;
 }
 
+/**
+ * Bánh xe quay vòng như báo thức iPhone: danh sách số được lặp lại nhiều vòng (24 giờ × 5, 60 phút × 3).
+ * Dừng ở vòng nào thì lặng lẽ chuyển về đúng số đó ở VÒNG GIỮA. Các vòng giống hệt nhau nên mắt không thấy,
+ * và phía trên/dưới luôn còn số để kéo tiếp.
+ */
+const LOOPS = { giờ: 5, phút: 3 } as const;
+/** Chờ bánh xe đứng yên hẳn rồi mới chuyển vòng, để không cắt ngang đà cuộn. */
+const RECENTER_DELAY_MS = 80;
+const wrap = (index: number, count: number) => ((index % count) + count) % count;
+
+/** Vòng phụ: chỉ để nhìn và chạm, không vẽ lại khi đổi số và ẩn với trình đọc màn hình (tránh đọc trùng). */
+const SpareLoop = React.memo(function SpareLoop({ count, onPick }: { count: number; onPick: (value: number) => void }) {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {Array.from({ length: count }, (_, index) => (
+        <Pressable key={index} accessible={false} style={styles.item} onPress={() => onPick(index)}>
+          <AppText variant="subtitle" color={COLORS.textSecondary} style={styles.digits}>{pad(index)}</AppText>
+        </Pressable>
+      ))}
+    </View>
+  );
+});
+
 function TimeColumn({ unit, value, layout, onSelect, onMoving }: ColumnProps) {
   const count = unit === 'giờ' ? 24 : 60;
+  const loops = LOOPS[unit];
+  const middle = Math.floor(loops / 2) * count;
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [initialOffset] = useState(() => ({ x: 0, y: value * ROW }));
+  const [initialOffset] = useState(() => ({ x: 0, y: (middle + value) * ROW }));
   const releaseFrame = useRef<number | null>(null);
+  const recenterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const cancelRelease = () => {
+  const cancelRelease = useCallback(() => {
     if (releaseFrame.current !== null) cancelAnimationFrame(releaseFrame.current);
+    if (recenterTimer.current !== null) clearTimeout(recenterTimer.current);
     releaseFrame.current = null;
-  };
+    recenterTimer.current = null;
+  }, []);
   // Resizing can unmount a wheel mid-drag, before its native end event.
   useEffect(() => () => {
     cancelRelease();
     onMoving(false);
-  }, [onMoving]);
+  }, [cancelRelease, onMoving]);
+
+  const moveToMiddle = useCallback((next: number) => {
+    list.current?.scrollTo?.({ y: (middle + next) * ROW, animated: false });
+  }, [middle]);
+
+  const pick = useCallback((next: number) => {
+    cancelRelease();
+    moveToMiddle(next);
+    onSelect(next);
+    onMoving(false);
+  }, [cancelRelease, moveToMiddle, onMoving, onSelect]);
 
   if (layout.mode === 'stepper') {
     return (
@@ -80,7 +119,7 @@ function TimeColumn({ unit, value, layout, onSelect, onMoving }: ColumnProps) {
             accessibilityLabel={`${delta < 0 ? 'Giảm' : 'Tăng'} ${unit}`}
             accessibilityValue={{ text: pad(value) }}
             style={styles.stepButton}
-            onPress={() => onSelect((value + delta + count) % count)}
+            onPress={() => onSelect(wrap(value + delta, count))}
           >
             <AppText weight="bold" color={COLORS.primary}>{delta < 0 ? '−' : '+'}</AppText>
           </Pressable>
@@ -94,11 +133,29 @@ function TimeColumn({ unit, value, layout, onSelect, onMoving }: ColumnProps) {
     onMoving(true);
   };
 
+  const beginDrag = (event?: ScrollEvent) => {
+    begin();
+    // Vuốt liên tục, chưa kịp dừng để về vòng giữa: gần hết danh sách thì lùi/tiến đúng số vòng chẵn.
+    const y = event?.nativeEvent?.contentOffset?.y;
+    if (y === undefined) return;
+    const index = Math.round(y / ROW);
+    if (index >= count / 2 && index < (loops - 0.5) * count) return;
+    const shift = middle - Math.floor(index / count) * count;
+    list.current?.scrollTo?.({ y: y + shift * ROW, animated: false });
+  };
+
   const finish = (offset: number) => {
     cancelRelease();
     const index = Math.round(offset / ROW);
-    onSelect(Math.max(0, Math.min(count - 1, index)));
+    const next = wrap(index, count);
+    onSelect(next);
     onMoving(false);
+    if (index !== middle + next) {
+      recenterTimer.current = setTimeout(() => {
+        recenterTimer.current = null;
+        moveToMiddle(next);
+      }, RECENTER_DELAY_MS);
+    }
   };
 
   const endDrag = ({ nativeEvent }: ScrollEvent) => {
@@ -116,42 +173,43 @@ function TimeColumn({ unit, value, layout, onSelect, onMoving }: ColumnProps) {
       style={styles.wheel}
       contentOffset={initialOffset}
       contentContainerStyle={{ paddingVertical: layout.verticalPadding }}
-      onContentSizeChange={() => list.current?.scrollTo?.({ y: value * ROW, animated: false })}
+      onContentSizeChange={() => moveToMiddle(value)}
       showsVerticalScrollIndicator={false}
       snapToInterval={ROW}
       decelerationRate="fast"
-      onScrollBeginDrag={begin}
+      onScrollBeginDrag={beginDrag}
       onScrollEndDrag={endDrag}
       onMomentumScrollBegin={begin}
       onMomentumScrollEnd={event => finish(event.nativeEvent.contentOffset.y)}
     >
-      {Array.from({ length: count }, (_, index) => {
-        const selected = index === value;
-        return (
-          <Pressable
-            key={index}
-            accessibilityRole="button"
-            accessibilityLabel={`${pad(index)} ${unit}`}
-            accessibilityState={{ selected }}
-            style={styles.item}
-            onPress={() => {
-              cancelRelease();
-              list.current?.scrollTo?.({ y: index * ROW, animated: false });
-              onSelect(index);
-              onMoving(false);
-            }}
-          >
-            <AppText
-              variant="subtitle"
-              weight={selected ? 'bold' : 'normal'}
-              color={selected ? COLORS.primary : COLORS.textSecondary}
-              style={styles.digits}
-            >
-              {pad(index)}
-            </AppText>
-          </Pressable>
-        );
-      })}
+      {Array.from({ length: loops }, (_, loop) => loop * count !== middle
+        ? <SpareLoop key={loop} count={count} onPick={pick} />
+        : (
+          <View key={loop}>
+            {Array.from({ length: count }, (_item, index) => {
+              const selected = index === value;
+              return (
+                <Pressable
+                  key={index}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${pad(index)} ${unit}`}
+                  accessibilityState={{ selected }}
+                  style={styles.item}
+                  onPress={() => pick(index)}
+                >
+                  <AppText
+                    variant="subtitle"
+                    weight={selected ? 'bold' : 'normal'}
+                    color={selected ? COLORS.primary : COLORS.textSecondary}
+                    style={styles.digits}
+                  >
+                    {pad(index)}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
     </ScrollView>
   );
 }
