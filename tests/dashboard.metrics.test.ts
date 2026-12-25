@@ -1,8 +1,42 @@
 import dayjs from 'dayjs';
-import { dashboardDay, summarizeActivities } from '../src/features/dashboard/dashboard.metrics';
+import { dashboardDay, dashboardMonth, summarizeActivities } from '../src/features/dashboard/dashboard.metrics';
 import { calculateGoalMetrics } from '../src/features/dashboard/types/dashboard.types';
 
 const zone = 'Asia/Ho_Chi_Minh';
+
+test('lịch tháng theo giờ hồ sơ, phân biệt giữ chuỗi và đủ mục tiêu', () => {
+  const clock = dashboardDay(zone, new Date('2024-03-01T17:01:00Z'));
+  const history = summarizeActivities([
+    { occurred_at: '2024-02-29T16:59:59Z', duration_minutes: 30 },
+    { occurred_at: '2024-02-29T17:00:00Z', duration_minutes: 24 },
+    { occurred_at: '2024-03-01T17:00:00Z', duration_minutes: 10 },
+    { occurred_at: '2024-03-01T17:01:00Z', duration_minutes: 20 },
+  ], clock.today, zone, 30);
+  const source = { ...history, dailyGoalMinutes: 30 };
+  const march = dashboardMonth(source, 0);
+  const feb = dashboardMonth(source, -1);
+  expect(history.currentStreakDays).toBe(3);
+  expect(march).toMatchObject({ padding: 4, minutes: 54, activeDays: 2, goalDays: 1 });
+  expect(march.days[2].minutes).toBeNull();
+  expect(march.end).toEqual(clock.end);
+  expect(feb.days).toHaveLength(29);
+  expect(feb.end.toISOString()).toBe('2024-02-29T17:00:00.000Z');
+  expect(feb.end).toEqual(march.start);
+  expect(feb.goalDays).toBe(1);
+  expect(dashboardMonth({ ...source, dailyGoalMinutes: null }, 0).goalDays).toBeNull();
+});
+
+test('huy hiệu tháng tính theo ngày riêng biệt trong cùng một tháng, giữ kỷ lục qua năm', () => {
+  const clock = dashboardDay(zone, new Date('2027-01-03T03:00:00Z'));
+  const rows = Array.from({ length: 23 }, (_, i) => ({
+    occurred_at: clock.today.subtract(i, 'day').toISOString(), duration_minutes: 30,
+  }));
+  const stats = summarizeActivities(rows, clock.today, zone, 30);
+  expect(stats.bestMonthGoalDays).toBe(20);
+  expect(dashboardMonth({ ...stats, dailyGoalMinutes: 30 }, -1).label).toBe('12/2026');
+  expect(summarizeActivities([...rows.slice(0, 22), rows[10]], clock.today, zone, 30).bestMonthGoalDays).toBe(19);
+  expect(summarizeActivities(rows, clock.today, zone, null).bestMonthGoalDays).toBe(0);
+});
 const today = dayjs('2026-12-15T02:00:00Z').tz(zone);
 const activity = (daysAgo: number, minutes: number) => ({
   occurred_at: today.subtract(daysAgo, 'day').toISOString(),

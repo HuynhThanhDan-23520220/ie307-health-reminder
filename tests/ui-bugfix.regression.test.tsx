@@ -1,3 +1,4 @@
+import { journalQuery } from './journalQuery';
 import { NavigationContainer } from '@react-navigation/native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import ReactNative, { Alert, StyleSheet } from 'react-native';
@@ -52,6 +53,12 @@ jest.mock('expo-crypto', () => {
     randomUUID: () => `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`,
   };
 });
+
+// Đồng bộ ngầm có test riêng (reminder-sync, notification-events); tắt ở đây để log gọn.
+jest.mock('../src/features/reminders/services/reminder-sync', () => ({
+  ...jest.requireActual('../src/features/reminders/services/reminder-sync'),
+  createAutoSync: () => async () => undefined,
+}));
 
 jest.mock('../src/services/supabase', () => ({
   supabase: {
@@ -572,14 +579,14 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
       void deleteBtn?.onPress?.();
     });
 
-    jest.mocked(supabase.from).mockImplementation(() => ({
-      select: jest.fn(() => ({
-        gte: jest.fn(() => ({
-          lt: jest.fn(() => ({
-            order: jest.fn(async () => ({ data: [...rows], error: null })),
-          })),
+    jest.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: testSession }, error: null });
+    jest.mocked(supabase.from).mockImplementation(table => ({
+      select: () => ({
+        eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
+        ...journalQuery(async (from, to) => ({
+          data: table === 'activities' ? rows.slice(from, to + 1) : [], error: null,
         })),
-      })),
+      }),
       delete: jest.fn(() => ({
         eq: jest.fn((_col: string, id: string) => ({
           select: jest.fn(async () => {
@@ -624,9 +631,9 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
     await fireEvent.changeText(screen.getByLabelText('Thời lượng vận động, đơn vị phút'), '25');
     await fireEvent.changeText(screen.getByPlaceholderText('Ví dụ: đi bộ quanh công viên'), 'Chạy bộ nhẹ');
 
-    // Sang Nhật ký hôm nay và xóa hết bản ghi test
+    // Sang Xem nhật ký và xóa hết bản ghi test
     await act(() => jest.advanceTimersByTimeAsync(601));
-    await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Xem nhật ký' }));
     // Phải xác nhận bỏ bản nháp trước khi chuyển sang danh sách.
     const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ nội dung');
     expect(discard?.onPress).toBeDefined();
@@ -649,7 +656,7 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
       expect(screen.getByRole('button', { name: 'Đặt về bây giờ' })).toBeOnTheScreen();
 
       await act(() => jest.advanceTimersByTimeAsync(601));
-      await fireEvent.press(screen.getByRole('tab', { name: 'Nhật ký hôm nay' }));
+      await fireEvent.press(screen.getByRole('tab', { name: 'Xem nhật ký' }));
     }
 
     // Trong form đang nhập: bấm "Đặt về bây giờ" không làm mất thời lượng hoặc ghi chú

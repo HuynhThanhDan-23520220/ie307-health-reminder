@@ -43,12 +43,16 @@ describe('lịch mở rộng', () => {
     expect(validateSchedule('08:00', [1], { ...options, end_time: '07:00' })).not.toBeNull();
     expect(assertWeeklyCapacity.bind(null, [{ ...options, local_time: '08:00', days_of_week: [1,2,3,4,5,6,7] }])).toThrow();
   });
-  test('lịch nước interval tạo ID riêng cho từng mốc, không dùng category vận động', async () => {
+  test('lịch nước interval đặt trước từng lần theo thời điểm, bỏ giờ yên lặng, không dùng category vận động', async () => {
     await applySchedule({ ...options, reminder_type: 'water', id: 'water-1', user_id: 'u', local_time: '08:00', days_of_week: [1], enabled: true });
     const requests = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls.map(([r]) => r);
-    expect(requests).toHaveLength(9);
-    expect(requests[0]).toMatchObject({ identifier: 'rem:water-1:1:480', content: { categoryIdentifier: WATER_REMINDER_CATEGORY_ID, data: { reminderType: 'water' } } });
-    expect(requests.map(r => r.identifier)).not.toContain('rem:water-1:1:720');
+    expect(requests.length).toBeGreaterThanOrEqual(9);
+    for (const request of requests) {
+      const { date } = request.trigger as { date: Date };
+      expect(request).toMatchObject({ identifier: `rem:water-1:at:${date.getTime()}`, content: { categoryIdentifier: WATER_REMINDER_CATEGORY_ID, data: { reminderType: 'water', occurrence: date.getTime() } } });
+      expect(date.getDay()).toBe(1);
+      expect(date.getHours()).not.toBe(12);
+    }
   });
   test('sửa lịch interval hủy các ID mở rộng đã đăng ký', async () => {
     jest.mocked(Notifications.getAllScheduledNotificationsAsync).mockResolvedValueOnce([{ identifier: 'rem:old:1:480' }] as Notifications.NotificationRequest[]);

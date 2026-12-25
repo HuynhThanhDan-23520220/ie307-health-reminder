@@ -18,6 +18,10 @@ jest.mock('../src/features/reminders/services/notification-setup', () => ({
   ensureNotificationSetup: jest.fn(async () => ({ granted: true, exactAlarm: true })),
 }));
 
+const mockFlush = jest.fn(async () => undefined);
+jest.mock('../src/features/reminders/services/pending-records', () => ({
+  flushPendingRecords: () => mockFlush(),
+}));
 const mockAutoSync = jest.fn(async () => undefined);
 jest.mock('../src/features/reminders/services/reminder-sync', () => ({
   createAutoSync: () => () => mockAutoSync(),
@@ -88,9 +92,11 @@ test('tự đồng bộ sau khi vào app và mỗi lần app quay lại foregrou
   const { unmount } = await renderHook(() => useNotificationEvents());
   await waitFor(() => expect(mockAutoSync).toHaveBeenCalledTimes(1));
   const onChange = listen.mock.calls[0][1];
+  expect(mockFlush).toHaveBeenCalledTimes(1);
   onChange('background');
   expect(mockAutoSync).toHaveBeenCalledTimes(1);
   onChange('active');
+  expect(mockFlush).toHaveBeenCalledTimes(2);
   expect(mockAutoSync).toHaveBeenCalledTimes(2);
   await unmount();
   expect(remove).toHaveBeenCalledTimes(1);
