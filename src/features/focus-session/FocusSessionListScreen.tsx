@@ -38,6 +38,16 @@ function FocusJournal({ userId, header, onEdit, updatedSession }: { userId: stri
   const totalSeconds = visibleItems.reduce((sum, item) => sum + item.work_duration_seconds, 0);
   return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: SPACING.md, paddingBottom: SPACING.xxxl }}>
     {header}
+    {data && <AppCard tone="mint" style={{ gap: SPACING.sm }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md }}>
+        <View style={{ flex: 1, gap: SPACING.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}><Clock size={22} color={COLORS.primary} accessible={false}/><AppText variant="subtitle" weight="bold" color={COLORS.primary}>{offset === 0 ? 'Tập trung hôm nay' : `Tập trung · ${data.dateKey}`}</AppText></View>
+          <AppText variant="heading" weight="bold" color={COLORS.primary}>{durationLabel(totalSeconds)}</AppText>
+          <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>{visibleItems.length} phiên tập trung</AppText>
+        </View>
+        <Image source={require('../../../assets/brand/icon.png')} accessible={false} style={{ width: 64, height: 64, borderRadius: 18 }}/>
+      </View>
+    </AppCard>}
     <AppText variant="subtitle" weight="bold">Lịch sử phiên tập trung</AppText>
     <HistoryDateNavigation
       onPrevious={() => setOffset(n => n - 1)}
@@ -51,16 +61,6 @@ function FocusJournal({ userId, header, onEdit, updatedSession }: { userId: stri
     {!!error && <><AppText color={COLORS.danger}>{error}</AppText><AppButton title="Tải lại lịch sử tập trung" onPress={reload}/></>}
     {!!message && <AppText color={COLORS.danger}>{message}</AppText>}
     {data && <>
-      <AppCard tone="mint" style={{ gap: SPACING.sm }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md }}>
-          <View style={{ flex: 1, gap: SPACING.sm }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}><Clock size={22} color={COLORS.primary} accessible={false}/><AppText variant="subtitle" weight="bold" color={COLORS.primary}>Tập trung · {data.dateKey}</AppText></View>
-            <AppText variant="heading" weight="bold" color={COLORS.primary}>{durationLabel(totalSeconds)}</AppText>
-            <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>{visibleItems.length} phiên tập trung</AppText>
-          </View>
-          <Image source={require('../../../assets/brand/icon.png')} accessible={false} style={{ width: 64, height: 64, borderRadius: 18 }}/>
-        </View>
-      </AppCard>
       {!visibleItems.length && <AppText>Chưa có phiên tập trung đã hoàn thành trong ngày này.</AppText>}
       {visibleItems.map(item => <AppCard key={item.id} tone="plain" style={{ gap: SPACING.sm }}>
         <AppText weight="bold" color={COLORS.primary}>{durationLabel(item.work_duration_seconds)} tập trung</AppText>

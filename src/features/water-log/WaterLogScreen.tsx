@@ -106,6 +106,20 @@ function WaterJournal({ userId, header, historyOnly }: { userId: string; header?
     {loading && <AppText>Đang tải nhật ký nước…</AppText>}
     {!!error && <><AppText color={COLORS.danger}>{error}</AppText><AppButton title="Tải lại nhật ký nước" onPress={reload}/></>}
     {!!message && <AppText color={COLORS.danger}>{message}</AppText>}
+    {historyOnly && data && <AppCard tone="mint" style={{ gap: SPACING.sm }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md }}>
+        <View style={{ flex: 1, gap: SPACING.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}>
+            <Droplet color={COLORS.hydration} size={24} accessible={false}/>
+            <AppText variant="subtitle" weight="bold" color={COLORS.hydration}>Nước uống {offset === 0 ? 'hôm nay' : data.dateKey}</AppText>
+          </View>
+          <AppText variant="heading" weight="bold" color={COLORS.hydration}>{visibleTotal} / {data.target ?? '—'} ml</AppText>
+          <WaterProgressLine total={visibleTotal} target={data.target}/>
+          <AppText variant="bodySmall" color={COLORS.textSecondary}>{data.target ? `${Math.round(visibleTotal / data.target * 100)}% mục tiêu nước · ` : ''}{visibleItems.length} lần ghi</AppText>
+        </View>
+        <Image source={require('../../../assets/brand/icon.png')} accessible={false} style={{ width: 64, height: 64, borderRadius: RADIUS.xl }}/>
+      </View>
+    </AppCard>}
     {historyOnly && <>
     <AppText variant="subtitle" weight="bold">Nhật ký nước uống</AppText>
     <HistoryDateNavigation
@@ -117,26 +131,12 @@ function WaterJournal({ userId, header, historyOnly }: { userId: string; header?
       currentDisabled={offset === 0 || deleting}
     />
     {data && <>
-      <AppCard tone="mint" style={{ gap: SPACING.sm }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md }}>
-          <View style={{ flex: 1, gap: SPACING.sm }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}>
-              <Droplet color={COLORS.hydration} size={24} accessible={false}/>
-              <AppText variant="subtitle" weight="bold" color={COLORS.hydration}>Nước uống {offset === 0 ? 'hôm nay' : data.dateKey}</AppText>
-            </View>
-            <AppText variant="heading" weight="bold" color={COLORS.hydration}>{visibleTotal} / {data.target ?? '—'} ml</AppText>
-            <WaterProgressLine total={visibleTotal} target={data.target}/>
-            <AppText variant="bodySmall" color={COLORS.textSecondary}>{data.target ? `${Math.round(visibleTotal / data.target * 100)}% mục tiêu nước · ` : ''}{visibleItems.length} lần ghi</AppText>
-          </View>
-          <Image source={require('../../../assets/brand/icon.png')} accessible={false} style={{ width: 64, height: 64, borderRadius: RADIUS.xl }}/>
-        </View>
-      </AppCard>
       {!visibleItems.length && <AppText>Chưa ghi nước uống trong ngày này.</AppText>}
       {visibleItems.map(item => <AppCard key={item.id} tone="plain" style={{ gap: SPACING.sm }}>
         <AppText weight="bold" color={COLORS.hydration}>{item.amount_ml} ml</AppText>
         <AppText>{new Date(item.occurred_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', ...(data.zone ? { timeZone: data.zone } : {}) })}</AppText>
         <AppText color={COLORS.textSecondary}>Nguồn: {item.source === 'notification' ? 'Thông báo' : 'Ghi thủ công'}</AppText>
-        <AppButton title="Xóa nước" variant="softDanger" disabled={deleting} onPress={() => remove(item)}/>
+        <AppButton title="Xóa" variant="softDanger" disabled={deleting} onPress={() => remove(item)}/>
       </AppCard>)}
     </>}
     </>}
