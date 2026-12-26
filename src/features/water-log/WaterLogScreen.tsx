@@ -11,14 +11,14 @@ import { WaterForm } from './WaterForm';
 import { waterRepo, type WaterLog } from './waterRepo';
 import Trash2 from 'lucide-react-native/icons/trash-2';
 
-export function WaterLogScreen({ header, historyOnly = false }: { header?: ReactNode; historyOnly?: boolean } = {}) {
+export function WaterLogScreen({ header, historyOnly = false, onFormDirtyChange }: { header?: ReactNode; historyOnly?: boolean; onFormDirtyChange?: (dirty: boolean) => void } = {}) {
   const { user } = useAuth();
   return user
-    ? <WaterJournal key={`${user.id}-${historyOnly ? 'history' : 'entry'}`} userId={user.id} header={header} historyOnly={historyOnly}/>
+    ? <WaterJournal key={`${user.id}-${historyOnly ? 'history' : 'entry'}`} userId={user.id} header={header} historyOnly={historyOnly} onFormDirtyChange={onFormDirtyChange}/>
     : <View>{header}<AppText>Đăng nhập để ghi nước uống.</AppText></View>;
 }
 
-function WaterJournal({ userId, header, historyOnly }: { userId: string; header?: ReactNode; historyOnly: boolean }) {
+function WaterJournal({ userId, header, historyOnly, onFormDirtyChange }: { userId: string; header?: ReactNode; historyOnly: boolean; onFormDirtyChange?: (dirty: boolean) => void }) {
   const { responsive } = useAppTheme();
   const [offset, setOffset] = useState(0);
   const { data, loading, error, reload } = useWaterDay(userId, offset);
@@ -102,7 +102,7 @@ function WaterJournal({ userId, header, historyOnly }: { userId: string; header?
       {!!goalMessage && <AppText variant="bodySmall" color={goalMessage.startsWith('Đã lưu') ? COLORS.primary : COLORS.danger}>{goalMessage}</AppText>}
 
       {offset === 0 && <>
-        <WaterForm compact onSaved={reload}/>
+        <WaterForm compact onSaved={reload} onDirtyChange={onFormDirtyChange}/>
       </>}
     </AppCard>}
     {loading && <AppText>Đang tải nhật ký nước…</AppText>}

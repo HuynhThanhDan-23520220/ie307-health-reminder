@@ -6,7 +6,7 @@ import { newRequestId } from '../../utils/requestId';
 import { waterRepo, type WaterLog } from './waterRepo';
 import { waterSchema, WATER_PRESETS, type WaterInput } from './waterSchema';
 
-export function WaterForm({ item, onSaved, onCancel }: { item?: WaterLog; compact?: boolean; onSaved: () => void; onCancel?: () => void }) {
+export function WaterForm({ item, onSaved, onCancel, onDirtyChange }: { item?: WaterLog; compact?: boolean; onSaved: () => void; onCancel?: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const [amount, setAmount] = useState(item ? String(item.amount_ml) : '');
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState(false);
@@ -30,7 +30,7 @@ export function WaterForm({ item, onSaved, onCancel }: { item?: WaterLog; compac
     try {
       if (item) await waterRepo.update(item.id, current.input);
       else await waterRepo.create(current.input, current.requestId);
-      attempt.current = null; setPending(false); setAmount('');
+      attempt.current = null; setPending(false); setAmount(''); onDirtyChange?.(false);
       setMessage(`Đã lưu ${current.input.amountMl} ml.`); onSaved();
     } catch {
       setPending(true); setError('Chưa xác nhận được việc lưu nước uống. Thử lại với cùng yêu cầu hoặc kiểm tra nhật ký.');
@@ -43,7 +43,7 @@ export function WaterForm({ item, onSaved, onCancel }: { item?: WaterLog; compac
       {WATER_PRESETS.map(ml => <AppButton key={ml} title={`+${ml} ml`} variant="outline" disabled={locked} onPress={() => void save(ml)} style={{ flexGrow: 1 }} />)}
     </View>}
     <AppText weight="600">Lượng nước (ml)</AppText>
-    <AppInput accessibilityLabel="Lượng nước (ml)" value={amount} onChangeText={setAmount} keyboardType="number-pad" placeholder="Nhập số ml" editable={!locked} />
+    <AppInput accessibilityLabel="Lượng nước (ml)" value={amount} onChangeText={value => { setAmount(value); onDirtyChange?.(value.trim().length > 0); }} keyboardType="number-pad" placeholder="Nhập số ml" editable={!locked} />
     {/* Thử lại là thao tác mới, không dùng chung thời gian chống bấm lặp với Lưu. */}
     <AppButton key={pending ? 'retry' : 'save'} title={pending ? 'Thử lưu nước lại' : item ? 'Lưu sửa nước uống' : 'Lưu nước uống'} loading={saving} onPress={() => void save()} />
     {pending && <AppButton title="Bỏ yêu cầu và kiểm tra nhật ký" variant="outline" disabled={saving} onPress={() => { attempt.current = null; setPending(false); setError('Hãy kiểm tra nhật ký trước khi ghi lại để tránh trùng.'); onSaved(); }} />}

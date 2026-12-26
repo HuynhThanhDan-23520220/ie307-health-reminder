@@ -37,6 +37,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     setTabState({ tab: nextTab, prefillKey });
   }, [prefillKey]);
   const [addFormDirty, setAddFormDirty] = useState(false);
+  const [waterFormDirty, setWaterFormDirty] = useState(false);
   const [addFormVersion, setAddFormVersion] = useState(0);
   const [internalEditing, setInternalEditing] = useState<Activity | null>(null);
   const [updatedActivity, setUpdatedActivity] = useState<Activity | null>(null);
@@ -59,6 +60,11 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     onAddFormDirtyChange?.(dirty, discardAddForm);
   }, [discardAddForm, onAddFormDirtyChange]);
 
+  const handleWaterFormDirtyChange = (dirty: boolean) => {
+    setWaterFormDirty(dirty);
+    onAddFormDirtyChange?.(dirty, () => setWaterFormDirty(false));
+  };
+
   const requestTabChange = (nextTab: "add" | "waterEntry" | "list" | "waterHistory" | "focus") => {
     if (editingFocus) {
       Alert.alert("Bạn đang sửa phiên tập trung", "Rời trang sẽ bỏ nội dung đang sửa. Bạn muốn tiếp tục không?", [
@@ -67,28 +73,26 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
       ]);
       return;
     }
+    if (waterFormDirty && nextTab !== "waterEntry") {
+      Alert.alert("Bạn đang ghi nước uống", "Rời form sẽ bỏ lượng nước chưa lưu. Bạn muốn tiếp tục không?", [
+        { text: "Tiếp tục ghi", style: "cancel" },
+        { text: "Bỏ nội dung", style: "destructive", onPress: () => { handleWaterFormDirtyChange(false); setTab(nextTab); } },
+      ]);
+      return;
+    }
+    if (addFormDirty && nextTab !== "add") {
+      Alert.alert("Bạn đang ghi vận động", "Rời form sẽ bỏ nội dung chưa lưu. Bạn muốn tiếp tục không?", [
+        { text: "Tiếp tục ghi", style: "cancel" },
+        { text: "Bỏ nội dung", style: "destructive", onPress: () => discardAddForm(nextTab) },
+      ]);
+      return;
+    }
     setTab(nextTab);
   };
 
   const showActivityList = (nextTab: "list" | "waterHistory" | "focus" | "waterEntry" = "list") => {
-    if (editingFocus) {
-      requestTabChange(nextTab);
-      return;
-    }
-    if (!addFormDirty) {
-      Keyboard.dismiss();
-      setTab(nextTab);
-      return;
-    }
-
-    Alert.alert(
-      "Bạn đang ghi vận động",
-      "Rời form sẽ bỏ nội dung chưa lưu. Bạn muốn tiếp tục không?",
-      [
-        { text: "Tiếp tục ghi", style: "cancel" },
-        { text: "Bỏ nội dung", style: "destructive", onPress: () => discardAddForm(nextTab) },
-      ],
-    );
+    Keyboard.dismiss();
+    requestTabChange(nextTab);
   };
 
   const showActivityEntry = () => {
@@ -168,7 +172,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
                 setTab("list");
               }}
             />
-          ) : tab === "waterEntry" ? <WaterLogScreen header={header}/> : tab === "waterHistory" ? <WaterLogScreen header={header} historyOnly/> : tab === "focus" ? <FocusSessionListScreen header={header} onEdit={setEditingFocus} updatedSession={updatedFocusSession}/> : (
+          ) : tab === "waterEntry" ? <WaterLogScreen header={header} onFormDirtyChange={handleWaterFormDirtyChange}/> : tab === "waterHistory" ? <WaterLogScreen header={header} historyOnly/> : tab === "focus" ? <FocusSessionListScreen header={header} onEdit={setEditingFocus} updatedSession={updatedFocusSession}/> : (
             <ActivityListScreen header={header} onEdit={openActivityForEdit} updatedActivity={updatedActivity}/>
           )}
           {editing && <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: COLORS.background }}>

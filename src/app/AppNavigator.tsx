@@ -65,8 +65,8 @@ export const AppNavigator: React.FC<{ userId?: string }> = ({ userId }) => {
 
   const confirmDiscard = useCallback((proceed: () => void) => {
     Alert.alert(
-      'Bạn có vận động chưa lưu',
-      'Bạn có muốn bỏ nội dung đang ghi để mở màn hình mới không?',
+      'Bạn có nội dung chưa lưu',
+      'Rời màn hình sẽ bỏ nội dung đang ghi. Bạn có muốn tiếp tục không?',
       [
         { text: 'Tiếp tục ghi', style: 'cancel' },
         {
