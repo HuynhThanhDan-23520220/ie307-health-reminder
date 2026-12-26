@@ -1,6 +1,7 @@
 import { journalQuery } from './journalQuery';
 import { NavigationContainer } from '@react-navigation/native';
-import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import ReactNative, { Alert, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { enableScreens } from 'react-native-screens';
@@ -22,17 +23,16 @@ enableScreens(false);
 
 test('form lịch mới gửi đủ cấu hình và xóa cột không dùng khi đổi về fixed', async () => {
   const submit = jest.fn();
-  await render(<SafeAreaProvider><LayoutProvider><ReminderForm initialTime="08:00" initialDays={[1, 2]} initialOptions={{ reminder_type: 'water', schedule_type: 'interval', interval_minutes: 120, end_time: '17:00:00', quiet_start_time: '12:00:00', quiet_end_time: '13:00:00' }} submitLabel="Lưu cấu hình" saving={false} onSubmit={submit} /></LayoutProvider></SafeAreaProvider>);
-  for (const label of ['Vận động', 'Uống nước', 'Giờ cố định', 'Theo khoảng giờ', 'Không bật', 'Bật giờ yên lặng']) {
+  await render(<SafeAreaProvider><LayoutProvider><ReminderForm initialTime="08:00" initialDays={[1, 2]} initialOptions={{ reminder_type: 'water', schedule_type: 'interval', interval_minutes: 120, end_time: '17:00:00' }} submitLabel="Lưu cấu hình" saving={false} onSubmit={submit} /></LayoutProvider></SafeAreaProvider>);
+  for (const label of ['Vận động', 'Uống nước', 'Giờ cố định', 'Theo khoảng giờ']) {
     const option = screen.getByRole('button', { name: label });
     expect(StyleSheet.flatten(option.props.style)).toMatchObject({ flex: 1, minWidth: 0, minHeight: 48 });
   }
   expect(screen.getByRole('button', { name: 'Uống nước' }).props.accessibilityState.selected).toBe(true);
   expect(screen.getByLabelText('Khoảng lặp (phút)')).toHaveDisplayValue('120');
   await fireEvent.press(screen.getByRole('button', { name: 'Giờ cố định' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Không bật' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu cấu hình' }));
-  expect(submit).toHaveBeenCalledWith('08:00', [1, 2], { reminder_type: 'water', schedule_type: 'fixed', interval_minutes: null, end_time: null, quiet_start_time: null, quiet_end_time: null });
+  expect(submit).toHaveBeenCalledWith('08:00', [1, 2], { reminder_type: 'water', schedule_type: 'fixed', interval_minutes: null, end_time: null });
 });
 
 jest.mock('expo-linking', () => ({
@@ -186,6 +186,32 @@ describe('TEST GROUP B – TIME PICKER (UI-02)', () => {
     expect(onChange).toHaveBeenCalledWith('00:35');
   });
 
+  test('bánh xe quay vòng: kéo qua 23 → 00 và 00 → 59, chạm số ở vòng phụ, chỉ đọc mỗi số một lần', async () => {
+    jest.useFakeTimers();
+    const onChange = jest.fn();
+    await render(<LayoutProvider><ReminderTimePicker value="23:00" onChange={onChange} /></LayoutProvider>);
+    await fireEvent.press(screen.getByRole('button', { name: 'Chọn giờ nhắc' }));
+    const stop = async (label: string, row: number) => {
+      const list = screen.getByLabelText(label);
+      await fireEvent(list, 'scrollBeginDrag', { nativeEvent: { contentOffset: { y: row * 48 } } });
+      await fireEvent(list, 'momentumScrollBegin');
+      await fireEvent(list, 'momentumScrollEnd', { nativeEvent: { contentOffset: { y: row * 48 } } });
+      await act(() => jest.advanceTimersByTimeAsync(100));
+    };
+    // Giờ đang ở dòng 48 + 23 = 71; kéo tiếp 2 dòng là 01 giờ. Phút ở dòng 60; kéo ngược 1 dòng là 59.
+    await stop('Danh sách giờ', 73);
+    await stop('Danh sách phút', 59);
+    expect(screen.getByRole('button', { name: '01 giờ' })).toBeSelected();
+    expect(screen.getByRole('button', { name: '59 phút' })).toBeSelected();
+    expect(screen.getAllByRole('button', { name: /^\d\d giờ$/ })).toHaveLength(24);
+    expect(screen.getAllByRole('button', { name: /^\d\d phút$/ })).toHaveLength(60);
+    // Chạm "02" ở vòng phụ đầu tiên cũng chọn được.
+    await fireEvent.press(within(screen.getByLabelText('Danh sách giờ')).getAllByText('02', { includeHiddenElements: true })[0]);
+    expect(screen.getByRole('button', { name: '02 giờ' })).toBeSelected();
+    await fireEvent.press(screen.getByRole('button', { name: 'Xác nhận' }));
+    expect(onChange).toHaveBeenCalledWith('02:59');
+  });
+
   test('không mở khi bị khóa, mở lại dùng giờ mới từ màn hình cha', async () => {
     const onChange = jest.fn();
     const picker = (value: string, disabled = false) => (
@@ -321,9 +347,23 @@ describe('TEST GROUP B – TIME PICKER (UI-02)', () => {
       schedule_type: 'fixed',
       end_time: null,
       interval_minutes: null,
-      quiet_start_time: null,
-      quiet_end_time: null,
     });
+  });
+
+  test('giờ cố định trúng giờ yên lặng: báo lỗi và không gửi lên server', async () => {
+    const { insert } = setupReminderMocks();
+    await AsyncStorage.setItem(`littlesteps:profile-preferences:${testUser.id}`, JSON.stringify({
+      quiet_hours: [{ name: 'Họp sáng', start_time: '08:30', end_time: '10:00', enabled: true }],
+    }));
+    await render(
+      <SafeAreaProvider><LayoutProvider><AuthProvider><RemindersScreen /></AuthProvider></LayoutProvider></SafeAreaProvider>,
+    );
+    await screen.findByRole('button', { name: 'Chọn giờ nhắc' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu lịch nhắc' })).toBeEnabled());
+    await fireEvent.press(screen.getByRole('button', { name: 'Lưu lịch nhắc' }));
+    expect(await screen.findByText(/09:00 nằm trong giờ yên lặng "Họp sáng"/)).toBeOnTheScreen();
+    expect(insert).not.toHaveBeenCalled();
+    await AsyncStorage.clear();
   });
 
   test('scroll giờ/phút không có momentum không bị kẹt nút Xác nhận và cập nhật đúng giờ', async () => {
@@ -467,8 +507,8 @@ describe('TEST GROUP B – TIME PICKER (UI-02)', () => {
       const hourList = screen.getByLabelText('Danh sách giờ');
       const minuteList = screen.getByLabelText('Danh sách phút');
 
-      expect(hourList.props.contentOffset).toEqual({ x: 0, y: hh * 48 });
-      expect(minuteList.props.contentOffset).toEqual({ x: 0, y: mm * 48 });
+      expect(hourList.props.contentOffset).toEqual({ x: 0, y: (2 * 24 + hh) * 48 }); // vòng giữa của 5 vòng giờ
+      expect(minuteList.props.contentOffset).toEqual({ x: 0, y: (1 * 60 + mm) * 48 }); // vòng giữa của 3 vòng phút
 
       await fireEvent(hourList, 'layout', { nativeEvent: { layout: { width: 120, height: 240 } } });
       await fireEvent(hourList, 'contentSizeChange', 120, 24 * 48 + 192);
@@ -720,5 +760,17 @@ describe('TEST GROUP C – ACTIVITY FORM (UI-03)', () => {
     expect(await screen.findByLabelText('Thời lượng vận động, đơn vị phút')).toHaveDisplayValue('10');
     expect(screen.getByText('Giờ : Phút (24 giờ)')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Đặt về bây giờ' })).toBeOnTheScreen();
+  });
+});
+
+test('form giải thích lịch qua nửa đêm và giữ ngày bắt đầu trong payload', async () => {
+  const submit = jest.fn();
+  await render(<SafeAreaProvider><LayoutProvider><ReminderForm initialTime="23:00" initialDays={[7]}
+    initialOptions={{ reminder_type: 'activity', schedule_type: 'interval', interval_minutes: 30, end_time: '01:00:00' }}
+    submitLabel="Lưu lịch nhắc" saving={false} onSubmit={submit} /></LayoutProvider></SafeAreaProvider>);
+  expect(screen.getByText('Kết thúc vào ngày hôm sau.')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Lưu lịch nhắc' }));
+  expect(submit).toHaveBeenCalledWith('23:00', [7], {
+    reminder_type: 'activity', schedule_type: 'interval', end_time: '01:00:00', interval_minutes: 30,
   });
 });

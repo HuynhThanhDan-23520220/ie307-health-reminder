@@ -124,7 +124,8 @@ test('mất mạng khi bấm Hoàn thành vẫn dừng nhắc lại', async () =
 });
 
 test('không nhắc lại trong giờ yên lặng', async () => {
-  await applySchedule(lich({ quiet_start_time: '09:03:00', quiet_end_time: '10:00:00' }));
+  await AsyncStorage.setItem('littlesteps:profile-preferences:u', JSON.stringify({ focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 5, quiet_hours: [{ name: 'Nghỉ', start_time: '09:03', end_time: '10:00', enabled: true }] }));
+  await applySchedule(lich());
   expect(nags()).toEqual([`nag:a:${NINE}:1`]);
 });
 
@@ -169,4 +170,39 @@ test('hai lịch nước theo khoảng chia nhau chỗ trống, không báo hế
   await syncAllSchedules([water, { ...water, id: 'b' }]);
   const count = (id: string) => [...pending.keys()].filter((key) => key.startsWith(`rem:${id}:`)).length;
   expect([count('a'), count('b')]).toEqual([28, 28]);
+});
+
+test('đổi giờ yên lặng hủy mốc tuần và nhắc lại đã đặt, dời lượt hoãn đang chờ', async () => {
+  await applySchedule(lich());
+  clock.mockReturnValue(NINE - MIN);
+  await deliver('rem:a:3', NINE)(ACTION_SNOOZE);
+  const quiet = [{ name: 'Nghỉ', start_time: '09:00', end_time: '10:00', enabled: true }];
+  await AsyncStorage.setItem('littlesteps:profile-preferences:u', JSON.stringify({
+    focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 5, quiet_hours: quiet,
+  }));
+  await syncAllSchedules([lich()]);
+  expect(pending.has('rem:a:3')).toBe(false);
+  expect(dateOf('snooze:a')).toBe(new Date(2026, 11, 23, 10, 0).getTime());
+  expect(nags().every(id => dateOf(id) >= new Date(2026, 11, 23, 10, 0).getTime())).toBe(true);
+  await AsyncStorage.clear();
+  await syncAllSchedules([lich()]);
+  expect(pending.has('rem:a:3')).toBe(true);
+});
+
+test('nhắc lại sau nửa đêm dùng đúng ngày và đồng bộ khi đổi lịch', async () => {
+  const midnight = new Date(2026, 11, 28, 0, 0).getTime(); // Thứ Hai sau Chủ nhật
+  clock.mockReturnValue(midnight - MIN);
+  const overnight = lich({ local_time: '23:00', end_time: '01:00', schedule_type: 'interval', interval_minutes: 30, days_of_week: [7] });
+  await syncAllSchedules([overnight]);
+  expect(pending.get('rem:a:1:0')?.trigger).toMatchObject({ weekday: 2, hour: 0, minute: 0 });
+  expect(dateOf(`nag:a:${midnight}:1`)).toBe(midnight + 2 * MIN);
+  expect(dateOf(`nag:a:${midnight}:2`)).toBe(midnight + 4 * MIN);
+  const first = deliver('rem:a:1:0', midnight);
+  const repeat = deliver(`nag:a:${midnight}:1`, midnight + 2 * MIN);
+  await repeat(ACTION_DONE);
+  await first(ACTION_DONE);
+  expect(insert).toHaveBeenCalledTimes(1);
+  expect(pending.has(`nag:a:${midnight}:2`)).toBe(false);
+  await syncAllSchedules([lich({ days_of_week: [7] })]);
+  expect([...pending.keys()].filter(id => id.startsWith('rem:'))).toEqual(['rem:a:7']);
 });

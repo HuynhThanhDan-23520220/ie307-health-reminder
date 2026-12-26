@@ -10,9 +10,10 @@ import Pencil from 'lucide-react-native/icons/pencil';
 import Trash2 from 'lucide-react-native/icons/trash-2';
 import { AppButton, AppCard, AppText, ScreenContainer } from '../../../components';
 import { COLORS, FONTS, RADIUS, SPACING, useAppTheme } from '../../../theme';
+import { readCachedProfilePreferences } from '../../profile/profile.service';
 import { useAuth } from '../../auth/hooks/useAuth';
 import { DAY_LABELS, ReminderForm } from '../components/ReminderForm';
-import { validateSchedule, assertWeeklyCapacity, type ReminderOptions } from '../reminder-schema';
+import { validateSchedule, assertWeeklyCapacity, quietConflict, type ReminderOptions } from '../reminder-schema';
 import { REPEAT_AFTER_MINUTES, TEST_REMINDER_SECONDS } from '../constants';
 import { ReminderEditingContext } from '../reminder-editing-context';
 import {
@@ -31,7 +32,7 @@ import {
 import { syncRemindersFromServer } from '../services/reminder-sync';
 
 /** Tải lịch từ server rồi đặt lại thông báo trên máy. Không gọi setState ở đây. */
-async function loadReminders() {
+async function loadReminders(userId: string) {
   let readiness: Awaited<ReturnType<typeof ensureNotificationSetup>>;
   try {
     readiness = await ensureNotificationSetup();
@@ -39,7 +40,7 @@ async function loadReminders() {
     // Không dùng được thông báo thì vẫn hiển thị danh sách lịch.
     return { readiness: null, list: await listReminders(), syncError: notificationErrorText(e) };
   }
-  const { list, error } = await syncRemindersFromServer();
+  const { list, error } = await syncRemindersFromServer(userId);
   return { readiness, list, syncError: error ? notificationErrorText(error) : null };
 }
 
@@ -53,6 +54,13 @@ const notificationErrorText = (e: unknown) => {
 async function prepareNotifications() {
   try { await ensureNotificationSetup(); }
   catch (e) { throw new Error(notificationErrorText(e)); }
+}
+/** Chặn lịch không bao giờ nhắc (giờ yên lặng che hết) và lịch vượt giới hạn mốc/tuần. */
+async function assertCanSchedule(userId: string, schedule: Pick<ReminderSchedule, 'local_time'> & Partial<ReminderOptions>, all: Parameters<typeof assertWeeklyCapacity>[0]) {
+  const { quiet_hours } = await readCachedProfilePreferences(userId);
+  const conflict = quietConflict(schedule.local_time, schedule, quiet_hours);
+  if (conflict) throw new Error(conflict);
+  assertWeeklyCapacity(all, quiet_hours);
 }
 const byTime = (a: ReminderSchedule, b: ReminderSchedule) => a.local_time.localeCompare(b.local_time);
 
@@ -111,7 +119,7 @@ export const RemindersScreen: React.FC = () => {
   useEffect(() => {
     if (!userId) return undefined;
     let active = true;
-    loadReminders()
+    loadReminders(userId)
       .then(({ readiness, list, syncError }) => {
         if (!active) return;
         setNeedExactAlarm(readiness ? !readiness.exactAlarm : false);
@@ -157,7 +165,7 @@ export const RemindersScreen: React.FC = () => {
     setMessage(null);
     try {
       const payload = { local_time: `${time}:00`, days_of_week: days, ...options };
-      assertWeeklyCapacity([...items, payload]);
+      await assertCanSchedule(userId!, payload, [...items, payload]);
       // Ghi server TRƯỚC, chỉ đặt thông báo khi server xác nhận.
       const created = await createReminder(payload);
       setItems((prev) => [...prev, created].sort(byTime));
@@ -204,7 +212,7 @@ export const RemindersScreen: React.FC = () => {
 
     let updated: ReminderSchedule;
     try {
-      if (enabled) assertWeeklyCapacity(items.map(x => x.id === item.id ? { ...x, enabled } : x));
+      if (enabled) await assertCanSchedule(userId!, item, items.map(x => x.id === item.id ? { ...x, enabled } : x));
       updated = await updateReminder(item.id, { enabled });
       replaceItem(updated);
     } catch (e) {
@@ -251,7 +259,7 @@ export const RemindersScreen: React.FC = () => {
     setItemMessage(item.id, null);
     try {
       const payload = { local_time: `${time}:00`, days_of_week: days, ...options };
-      assertWeeklyCapacity(items.map(x => x.id === item.id ? { ...x, ...payload } : x));
+      await assertCanSchedule(userId!, payload, items.map(x => x.id === item.id ? { ...x, ...payload } : x));
       const updated = await updateReminder(item.id, payload);
       replaceItem(updated);
       setEditingId(null);
@@ -306,6 +314,7 @@ export const RemindersScreen: React.FC = () => {
       <AppText variant="bodySmall" color={COLORS.textSecondary} style={styles.noticeSpacing}>
         {`Nếu bạn chưa phản hồi, app sẽ nhắc lại sau ${REPEAT_AFTER_MINUTES.join(' và ')} phút.`}
       </AppText>
+      <AppText variant="bodySmall" color={COLORS.textSecondary}>Giờ yên lặng dùng chung, thiết lập tại Tài khoản → Tùy chọn nhắc nhở.</AppText>
       <ReminderForm
         initialTime="09:00"
         initialDays={[1, 2, 3, 4, 5]}
@@ -335,7 +344,7 @@ export const RemindersScreen: React.FC = () => {
       )}
       <AppButton title="Đồng bộ lại lịch nhắc" variant="outline" style={styles.syncButton} loading={syncing} disabled={creating || editingId !== null || Object.keys(pending).length > 0} onPress={() => {
         setResyncing(true);
-        void loadReminders().then(({ list, syncError }) => { setItems(list); setMessage(syncError ?? 'Đã đồng bộ lịch nhắc.'); }).catch(e => setMessage(errorText(e, 'Không đồng bộ được lịch nhắc.'))).finally(() => setResyncing(false));
+        void loadReminders(userId!).then(({ list, syncError }) => { setItems(list); setMessage(syncError ?? 'Đã đồng bộ lịch nhắc.'); }).catch(e => setMessage(errorText(e, 'Không đồng bộ được lịch nhắc.'))).finally(() => setResyncing(false));
       }} />
 
       {items.length > 0 && (
@@ -394,8 +403,7 @@ export const RemindersScreen: React.FC = () => {
               <AppText variant="bodySmall" color={COLORS.textSecondary} style={styles.daysSummary}>
                 Lặp: {item.days_of_week.map((d) => DAY_LABELS[d - 1]).join(', ')}
               </AppText>
-              <AppText variant="bodySmall">{item.reminder_type === 'water' ? 'Nhắc uống nước' : 'Nhắc vận động'} · {item.schedule_type === 'interval' ? `Đến ${item.end_time?.slice(0, 5)}, mỗi ${item.interval_minutes} phút` : 'Giờ cố định'}</AppText>
-              {item.quiet_start_time && <AppText variant="bodySmall" color={COLORS.textSecondary}>Yên lặng: {item.quiet_start_time.slice(0, 5)} – {item.quiet_end_time?.slice(0, 5)}</AppText>}
+              <AppText variant="bodySmall">{item.reminder_type === 'water' ? 'Nhắc uống nước' : 'Nhắc vận động'} · {item.schedule_type === 'interval' ? `Đến ${item.end_time?.slice(0, 5)}${item.end_time && item.end_time.slice(0, 5) < item.local_time.slice(0, 5) ? ' (ngày hôm sau)' : ''}, mỗi ${item.interval_minutes} phút` : 'Giờ cố định'}</AppText>
             </Pressable>
 
             {isEditing ? (

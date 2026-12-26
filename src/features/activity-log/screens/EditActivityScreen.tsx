@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { activityRepo, Activity } from "../activityRepo";
+import type { ActivityInput } from "../activitySchema";
 import ActivityForm from "../components/ActivityForm";
 
-type Props = { header?: ReactNode; activity: Activity; onDone: () => void; onCancel: () => void };
+type Props = { header?: ReactNode; activity: Activity; onDone: (values: ActivityInput) => void; onCancel: () => void };
 
 export default function EditActivityScreen({ header, activity, onDone, onCancel }: Props) {
   return (
@@ -18,7 +19,7 @@ export default function EditActivityScreen({ header, activity, onDone, onCancel 
       }}
       onSubmit={async (values) => {
         await activityRepo.update(activity.id, values);
-        onDone();
+        onDone(values);
       }}
       onCancel={onCancel}
     />

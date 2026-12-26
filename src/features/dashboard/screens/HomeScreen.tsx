@@ -97,7 +97,7 @@ function Dashboard({ userId, navigation }: Pick<HomeScreenProps, 'navigation'> &
       {state.status === 'ready' && <DailyProgressHeroCard summary={state.summary} />}
       {userId && <WaterProgressCard userId={userId}
         onGoal={() => navigation.navigate('ProfileAuthTab')}
-        onOpenJournal={() => navigation.navigate('ActivityLogTab', { openWaterLog: true })}/>
+        onOpenJournal={() => navigation.navigate('ActivityLogTab', { openWaterHistory: true })}/>
       }
       {userId && <FocusProgressCard userId={userId} revision={focusRevision} />}
       {userId && <AppButton icon={Target} title="Quản lý mục tiêu" variant="outline"

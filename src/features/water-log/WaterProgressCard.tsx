@@ -8,7 +8,11 @@ export function WaterProgressCard({ userId, onGoal, onOpenJournal }: { userId: s
   const { data, loading, error, reload } = useWaterDay(userId);
   const percentage = data?.target ? Math.floor(data.total * 100 / data.target) : null;
   return <AppCard tone="sky" style={{ gap: SPACING.sm, marginBottom: 0 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}><Droplets color={COLORS.hydration} size={24} accessible={false}/><AppText variant="subtitle" weight="bold">Nước uống hôm nay</AppText></View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}>
+      <Droplets color={COLORS.hydration} size={24} accessible={false}/>
+      <AppText variant="subtitle" weight="bold">Nước uống hôm nay
+      </AppText>
+    </View>
     {loading && <AppText>Đang tải nước uống…</AppText>}
     {error !== '' && <><AppText color={COLORS.danger}>{error}</AppText><AppButton title="Tải lại nước uống" variant="outline" onPress={reload}/></>}
     {data && !error && !loading && <>

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useState } from "react";
 import { View, FlatList, ActivityIndicator, Alert, Image, Pressable } from "react-native";
-import { AppCard, AppText, AppButton } from "../../../components";
+import { AppCard, AppText, AppButton, HistoryDateNavigation } from "../../../components";
 import Clock from "lucide-react-native/icons/clock";
 import Pencil from "lucide-react-native/icons/pencil";
 import Trash2 from "lucide-react-native/icons/trash-2";
@@ -12,7 +12,7 @@ import { ACTIVITY_TYPE_LABELS, ACTIVITY_SOURCE_LABELS, ActivityType, activityTyp
 import { formatTime, formatMinutes } from "../../../utils/format";
 import { useAuth } from "../../auth/hooks/useAuth";
 
-export default function ActivityListScreen({ header, onEdit }: { header?: ReactNode; onEdit?: (a: Activity) => void }) {
+export default function ActivityListScreen({ header, onEdit, updatedActivity }: { header?: ReactNode; onEdit?: (a: Activity) => void; updatedActivity?: Activity | null }) {
   const { responsive } = useAppTheme();
   const { user } = useAuth();
   const userId = user?.id;
@@ -59,7 +59,8 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
     setRevision(value => value + 1);
   };
 
-  const visibleItems = typeFilter === "all" ? items : items.filter(item => item.activityType === typeFilter);
+  const currentItems = updatedActivity ? items.map(item => item.id === updatedActivity.id ? updatedActivity : item) : items;
+  const visibleItems = typeFilter === "all" ? currentItems : currentItems.filter(item => item.activityType === typeFilter);
   const total = visibleItems.reduce((sum, item) => sum + item.durationMinutes, 0);
   const changePeriod = (next: ActivityHistoryPeriod) => {
     setPeriod(next);
@@ -72,7 +73,10 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
       {
         text: "Xóa", style: "destructive",
         onPress: async () => {
-          try { await activityRepo.remove(a.id); reload(); }
+          try {
+            await activityRepo.remove(a.id);
+            setResult(current => current?.key === key ? { ...current, items: current.items.filter(item => item.id !== a.id) } : current);
+          }
           catch (e: any) { setFailure(e?.message ?? "Không xóa được."); }
         },
       },
@@ -106,7 +110,7 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
             <AppCard tone="mint" style={{
               flexDirection: "row", alignItems: "center", gap: SPACING.md,
               overflow: "hidden",
-            }}>
+              }}>
               <View pointerEvents="none" style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 30 }}>
                 <Meadow />
               </View>
@@ -137,16 +141,16 @@ export default function ActivityListScreen({ header, onEdit }: { header?: ReactN
                 title={value === "day" ? "Ngày" : value === "week" ? "Tuần" : "Tháng"}
                 variant={period === value ? "primary" : "outline"} onPress={() => changePeriod(value)} />)}
             </View>
-            <AppText variant="bodySmall" color={COLORS.textSecondary}>
-              {periodLabel ? (period === "day" ? `Ngày ${periodLabel.slice(8, 10)}/${periodLabel.slice(5, 7)}/${periodLabel.slice(0, 4)}` : periodLabel) : ""}
-            </AppText>
-            <View style={{ flexDirection: "row", gap: SPACING.sm }}>
-              <AppButton title="Trước" variant="outline" onPress={() => setPeriodOffset(value => value - 1)} style={{ flex: 1 }} />
-              <AppButton title="Sau" variant="outline" disabled={periodOffset >= 0} onPress={() => setPeriodOffset(value => Math.min(0, value + 1))} style={{ flex: 1 }} />
-              <AppButton title="Hiện tại" variant="outline" disabled={periodOffset === 0} onPress={() => setPeriodOffset(0)} style={{ flex: 1 }} />
-            </View>
+            <AppText variant="subtitle" weight="bold">Nhật ký vận động</AppText>
+            <HistoryDateNavigation
+              onPrevious={() => setPeriodOffset(value => value - 1)}
+              onNext={() => setPeriodOffset(value => Math.min(0, value + 1))}
+              onCurrent={() => setPeriodOffset(0)}
+              nextDisabled={periodOffset >= 0}
+              currentDisabled={periodOffset === 0}
+            />
             <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>Loại vận động</AppText>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING.xs }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING.xs, marginBottom: SPACING.sm }}>
               <HistoryFilter label="Tất cả" active={typeFilter === "all"} onPress={() => setTypeFilter("all")} />
               {activityTypeSchema.options.map(value => <HistoryFilter key={value} label={ACTIVITY_TYPE_LABELS[value]}
                 active={typeFilter === value} onPress={() => setTypeFilter(value)} />)}

@@ -100,8 +100,6 @@ async function handleSnooze(notificationId: string, scheduleId: string, ownerId:
   if (!session || session.user.id !== ownerId) return;
   await scheduleSnooze(scheduleId, ownerId, {
     reminder_type: data.reminderType === 'water' ? 'water' : 'activity',
-    quiet_start_time: typeof data.quietStart === 'string' ? data.quietStart : null,
-    quiet_end_time: typeof data.quietEnd === 'string' ? data.quietEnd : null,
   });
   // Hoãn không ghi nhật ký vận động (theo INTEGRATION.md).
 }
