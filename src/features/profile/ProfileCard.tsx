@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { Controller, useForm, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -11,6 +11,7 @@ import { assertWeeklyCapacity } from '../reminders/reminder-schema';
 import { invalidateReminderSync } from '../reminders/services/reminder-scheduler';
 import { syncRemindersFromServer } from '../reminders/services/reminder-sync';
 import { readProfile, toProfileForm, updateProfile, type Profile } from './profile.service';
+import { ProfileEditingContext } from './profile-editing-context';
 
 const fields: { name: keyof Omit<ProfileFormValues, 'quiet_hours'>; label: string; placeholder?: string; numeric?: boolean }[] = [
   { name: 'display_name', label: 'Tên hiển thị', placeholder: 'Tên của bạn' },
@@ -36,6 +37,7 @@ export function ProfileCard({ userId }: { userId: string }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const reportEditing = useContext(ProfileEditingContext);
   const mounted = useRef(false);
   const busy = useRef(false);
   const { control, handleSubmit, reset, formState } = useForm<ProfileFormValues>({
@@ -62,6 +64,18 @@ export function ProfileCard({ userId }: { userId: string }) {
       if (mounted.current) setLoading(false);
     }
   }, [userId, reset]);
+
+  const discardEdit = useCallback(() => {
+    if (profile) reset(toProfileForm(profile));
+    setEditing(false);
+    setError('');
+    setMessage('');
+  }, [profile, reset]);
+
+  useEffect(() => {
+    reportEditing(editing, discardEdit);
+    return () => reportEditing(false);
+  }, [discardEdit, editing, reportEditing]);
 
   useEffect(() => {
     mounted.current = true;
@@ -154,10 +168,7 @@ export function ProfileCard({ userId }: { userId: string }) {
       {editing && (
         <View style={styles.section}>
           <AppButton title="Lưu hồ sơ" loading={saving} disabled={saving} debounceMs={0} onPress={handleSubmit(save, invalidForm)} />
-          <AppButton title="Hủy chỉnh sửa" variant="outline" disabled={saving} onPress={() => {
-            if (profile) reset(toProfileForm(profile));
-            setEditing(false); setError(''); setMessage('');
-          }} />
+          <AppButton title="Hủy chỉnh sửa" variant="outline" disabled={saving} onPress={discardEdit} />
         </View>
       )}
     </>

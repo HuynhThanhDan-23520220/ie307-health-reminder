@@ -16,6 +16,7 @@ import { COLORS, FONTS, RADIUS, SPACING, useAppTheme } from '../theme';
 import { appLinkingConfig } from './linking';
 import { MainTabParamList } from './navigation.types';
 import { ActivityEditingContext, ActivityLogTab } from './ActivityLogTab';
+import { ProfileEditingContext } from '../features/profile/profile-editing-context';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
@@ -36,6 +37,8 @@ export const AppNavigator: React.FC<{ userId?: string }> = ({ userId }) => {
   const discardUnsavedActivity = useRef<() => void>(() => {});
   const isEditingReminder = useRef(false);
   const discardReminderEdit = useRef<() => void>(() => {});
+  const isEditingProfile = useRef(false);
+  const discardProfileEdit = useRef<() => void>(() => {});
   useNotificationEvents(userId); // [TV4] nghe sự kiện thông báo & mở đúng màn hình
 
   // [TV4] Đang sửa lịch nhắc mà rời tab Lịch nhắc → hỏi trước, giống cảnh báo của tab Nhật ký.
@@ -61,6 +64,30 @@ export const AppNavigator: React.FC<{ userId?: string }> = ({ userId }) => {
   const reportReminderEditing = useCallback((editing: boolean, discard?: () => void) => {
     isEditingReminder.current = editing;
     if (discard) discardReminderEdit.current = discard;
+  }, []);
+
+  const confirmDiscardProfile = useCallback((proceed: () => void) => {
+    Alert.alert(
+      'Bạn đang chỉnh sửa hồ sơ',
+      'Thay đổi chưa được lưu. Bạn có muốn bỏ thay đổi để mở màn hình khác không?',
+      [
+        { text: 'Tiếp tục chỉnh sửa', style: 'cancel' },
+        {
+          text: 'Bỏ thay đổi',
+          style: 'destructive',
+          onPress: () => {
+            isEditingProfile.current = false;
+            discardProfileEdit.current();
+            proceed();
+          },
+        },
+      ],
+    );
+  }, []);
+
+  const reportProfileEditing = useCallback((editing: boolean, discard?: () => void) => {
+    isEditingProfile.current = editing;
+    if (discard) discardProfileEdit.current = discard;
   }, []);
 
   const confirmDiscard = useCallback((proceed: () => void) => {
@@ -95,6 +122,14 @@ export const AppNavigator: React.FC<{ userId?: string }> = ({ userId }) => {
             return;
           }
         }
+        if (isEditingProfile.current) {
+          const prefix = appLinkingConfig.prefixes.find(value => url.startsWith(value));
+          const state = prefix && getStateFromPath(url.slice(prefix.length), appLinkingConfig.config);
+          if (state && state.routes[0]?.name !== 'ProfileAuthTab') {
+            confirmDiscardProfile(() => listener(url));
+            return;
+          }
+        }
         if (hasUnsavedActivity.current) {
           const prefix = appLinkingConfig.prefixes.find(value => url.startsWith(value));
           const state = prefix && getStateFromPath(url.slice(prefix.length), appLinkingConfig.config);
@@ -107,7 +142,7 @@ export const AppNavigator: React.FC<{ userId?: string }> = ({ userId }) => {
       });
       return () => subscription.remove();
     },
-  }), [confirmDiscard, confirmDiscardReminder]);
+  }), [confirmDiscard, confirmDiscardProfile, confirmDiscardReminder]);
 
   return (
     <NavigationContainer linking={linking}>
@@ -116,6 +151,7 @@ export const AppNavigator: React.FC<{ userId?: string }> = ({ userId }) => {
         if (discard) discardUnsavedActivity.current = discard;
       }}>
       <ReminderEditingContext.Provider value={reportReminderEditing}>
+      <ProfileEditingContext.Provider value={reportProfileEditing}>
         <Tab.Navigator
           initialRouteName="HomeTab"
           screenListeners={({ navigation, route }) => ({
@@ -123,6 +159,11 @@ export const AppNavigator: React.FC<{ userId?: string }> = ({ userId }) => {
               if (isEditingReminder.current && route.name !== 'RemindersTab') {
                 event.preventDefault();
                 confirmDiscardReminder(() => navigation.navigate(route.name as never));
+                return;
+              }
+              if (isEditingProfile.current && route.name !== 'ProfileAuthTab') {
+                event.preventDefault();
+                confirmDiscardProfile(() => navigation.navigate(route.name as never));
                 return;
               }
               if (!hasUnsavedActivity.current || route.name === 'ActivityLogTab') return;
@@ -194,6 +235,7 @@ export const AppNavigator: React.FC<{ userId?: string }> = ({ userId }) => {
             }}
           />
         </Tab.Navigator>
+      </ProfileEditingContext.Provider>
       </ReminderEditingContext.Provider>
       </ActivityEditingContext.Provider>
     </NavigationContainer>
