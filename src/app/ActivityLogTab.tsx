@@ -8,23 +8,32 @@ export function ActivityLogTab({ navigation, route }: ActivityLogScreenProps) {
   const reportEditing = useContext(ActivityEditingContext);
   const [editing, setEditing] = useState<Activity | null>(null);
   const [unsavedAdd, setUnsavedAdd] = useState(false);
+  const [editingFocus, setEditingFocus] = useState(false);
   const discardAddRef = useRef<() => void>(() => {});
+  const discardFocusRef = useRef<() => void>(() => {});
 
   const discardUnsaved = useCallback(() => {
     setEditing(null);
     setUnsavedAdd(false);
     discardAddRef.current();
+    discardFocusRef.current();
   }, []);
 
   const reportUnsaved = useCallback((dirty: boolean, discard?: () => void) => {
     setUnsavedAdd(dirty);
     if (discard) discardAddRef.current = discard;
-    reportEditing(editing !== null || dirty, discardUnsaved);
-  }, [discardUnsaved, editing, reportEditing]);
+    reportEditing(editing !== null || dirty || editingFocus, discardUnsaved);
+  }, [discardUnsaved, editing, editingFocus, reportEditing]);
+
+  const reportFocusEditing = useCallback((active: boolean, discard?: () => void) => {
+    setEditingFocus(active);
+    if (discard) discardFocusRef.current = discard;
+    reportEditing(editing !== null || unsavedAdd || active, discardUnsaved);
+  }, [discardUnsaved, editing, reportEditing, unsavedAdd]);
 
   useEffect(() => {
-    reportEditing(editing !== null || unsavedAdd, discardUnsaved);
-  }, [discardUnsaved, editing, reportEditing, unsavedAdd]);
+    reportEditing(editing !== null || unsavedAdd || editingFocus, discardUnsaved);
+  }, [discardUnsaved, editing, editingFocus, reportEditing, unsavedAdd]);
 
   return (
     <ActivityLogScreen
@@ -33,6 +42,7 @@ export function ActivityLogTab({ navigation, route }: ActivityLogScreenProps) {
       editingActivity={editing}
       onEditingActivityChange={setEditing}
       onAddFormDirtyChange={reportUnsaved}
+      onFocusEditChange={reportFocusEditing}
     />
   );
 }

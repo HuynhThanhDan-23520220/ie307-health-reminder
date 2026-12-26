@@ -17,9 +17,10 @@ type Props = ActivityLogScreenProps & {
   editingActivity?: Activity | null;
   onEditingActivityChange?: (activity: Activity | null) => void;
   onAddFormDirtyChange?: (dirty: boolean, discard?: () => void) => void;
+  onFocusEditChange?: (editing: boolean, discard?: () => void) => void;
 };
 
-export default function ActivityLogScreen({ navigation, route, editingActivity, onEditingActivityChange, onAddFormDirtyChange }: Props) {
+export default function ActivityLogScreen({ navigation, route, editingActivity, onEditingActivityChange, onAddFormDirtyChange, onFocusEditChange }: Props) {
   const prefillMinutes = route.params?.prefillMinutes;
   const prefillKey = JSON.stringify([prefillMinutes, route.params?.activityType, route.params?.quickEntryId, route.params?.openWaterLog, route.params?.openWaterHistory]);
   const [tabState, setTabState] = useState<{ tab: "add" | "waterEntry" | "list" | "waterHistory" | "focus"; prefillKey: string }>(
@@ -47,6 +48,11 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   const controlled = editingActivity !== undefined;
   const editing = controlled ? editingActivity : internalEditing;
   const setEditing = onEditingActivityChange ?? setInternalEditing;
+  const discardFocusEdit = useCallback(() => setEditingFocus(null), []);
+
+  useEffect(() => {
+    onFocusEditChange?.(editingFocus !== null, discardFocusEdit);
+  }, [discardFocusEdit, editingFocus, onFocusEditChange]);
 
   // Người dùng tự đổi tab thì bỏ yêu cầu mở tab Nước của deep link (Widget/thông báo), để lần
   // chạm sau với cùng link vẫn được nhận là yêu cầu mới và chuyển đúng tab, kể cả khi màn hình
