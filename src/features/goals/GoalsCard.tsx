@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,6 +9,8 @@ import { AppButton, AppCard, AppInput, AppText } from '../../components';
 import { COLORS, SPACING } from '../../theme';
 import { goalsFormSchema, toGoalsForm, type GoalsFormValues } from './goalsSchema';
 import { GoalConflictError, readGoals, saveGoals, type Goal } from './goals.service';
+import { ProfileEditingContext } from '../profile/profile-editing-context';
+
 
 export function GoalsCard({ userId }: { userId: string }) {
   // undefined = chưa tải được; null = đã tải và chưa có bản ghi.
@@ -18,6 +20,7 @@ export function GoalsCard({ userId }: { userId: string }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const reportEditing = useContext(ProfileEditingContext);
   const mounted = useRef(false);
   const pending = useRef(false);
   const { control, reset, handleSubmit } = useForm<GoalsFormValues>({
@@ -44,6 +47,18 @@ export function GoalsCard({ userId }: { userId: string }) {
       if (mounted.current) setLoading(false);
     }
   }, [userId, reset]);
+
+  const discardEdit = useCallback(() => {
+      if (goal) reset(toGoalsForm(goal));
+      setEditing(false);
+      setError('');
+      setMessage('');
+    }, [goal, reset]);
+  
+  useEffect(() => {
+    reportEditing(editing, discardEdit);
+    return () => reportEditing(false);
+  }, [discardEdit, editing, reportEditing]);
 
   useEffect(() => {
     mounted.current = true;
@@ -99,9 +114,7 @@ export function GoalsCard({ userId }: { userId: string }) {
       {editing && (
         <>
           <AppButton title="Lưu mục tiêu" loading={saving} disabled={saving} debounceMs={0} onPress={handleSubmit(save)} />
-          <AppButton title="Hủy sửa mục tiêu" variant="outline" disabled={saving} debounceMs={0} onPress={() => {
-            reset(toGoalsForm(goal ?? null)); setEditing(false); setError(''); setMessage('');
-          }} />
+          <AppButton title="Hủy sửa mục tiêu" variant="outline" disabled={saving} onPress={discardEdit}/>
         </>
       )}
     </AppCard>
