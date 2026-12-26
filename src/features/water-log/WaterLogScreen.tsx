@@ -13,14 +13,14 @@ import Trash2 from 'lucide-react-native/icons/trash-2';
 import { Meadow } from '@/components/common/Meadow';
 import Clock from 'lucide-react-native/icons/clock';
 
-export function WaterLogScreen({ header, historyOnly = false, onFormDirtyChange }: { header?: ReactNode; historyOnly?: boolean; onFormDirtyChange?: (dirty: boolean) => void } = {}) {
+export function WaterLogScreen({ header, historyOnly = false, onFormDirtyChange }: { header?: ReactNode; historyOnly?: boolean; onFormDirtyChange?: (kind: 'entry' | 'target', dirty: boolean) => void } = {}) {
   const { user } = useAuth();
   return user
     ? <WaterJournal key={`${user.id}-${historyOnly ? 'history' : 'entry'}`} userId={user.id} header={header} historyOnly={historyOnly} onFormDirtyChange={onFormDirtyChange}/>
     : <View>{header}<AppText>Đăng nhập để ghi nước uống.</AppText></View>;
 }
 
-function WaterJournal({ userId, header, historyOnly, onFormDirtyChange }: { userId: string; header?: ReactNode; historyOnly: boolean; onFormDirtyChange?: (dirty: boolean) => void }) {
+function WaterJournal({ userId, header, historyOnly, onFormDirtyChange }: { userId: string; header?: ReactNode; historyOnly: boolean; onFormDirtyChange?: (kind: 'entry' | 'target', dirty: boolean) => void }) {
   const { responsive } = useAppTheme();
   const [offset, setOffset] = useState(0);
   const { data, loading, error, reload } = useWaterDay(userId, offset);
@@ -50,6 +50,7 @@ function WaterJournal({ userId, header, historyOnly, onFormDirtyChange }: { user
     try {
       await saveWaterTarget(userId, target);
       setEditingTarget(false);
+      onFormDirtyChange?.('target', false);
       setGoalMessage('Đã lưu mục tiêu nước uống.');
       reload();
     } catch {
@@ -88,7 +89,8 @@ function WaterJournal({ userId, header, historyOnly, onFormDirtyChange }: { user
       <WaterProgressLine total={data.total} target={data.target}/>
 
       {offset === 0 && !editingTarget && <AppButton title={data.target ? 'Sửa mục tiêu ml/ngày' : 'Đặt mục tiêu ml/ngày'} variant="outline"
-        disabled={savingTarget || deleting} onPress={() => { setTargetDraft(data.target?.toString() ?? ''); setEditingTarget(true); setGoalMessage(''); }}/>}
+        disabled={savingTarget || deleting} onPress={() => { setTargetDraft(data.target?.toString() ?? ''); setEditingTarget(true); setGoalMessage(''); onFormDirtyChange?.('target', true); }}/>
+      }
       {offset === 0 && editingTarget && <View style={{ gap: SPACING.sm }}>
         <AppText weight="600">Mục tiêu nước mỗi ngày (ml)</AppText>
         <AppInput value={targetDraft} onChangeText={setTargetDraft} keyboardType="number-pad" placeholder="Ví dụ: 2000"
@@ -96,13 +98,13 @@ function WaterJournal({ userId, header, historyOnly, onFormDirtyChange }: { user
         <AppText variant="bodySmall" color={COLORS.textSecondary}>Để trống nếu muốn bỏ mục tiêu.</AppText>
         <View style={{ flexDirection: 'row', gap: SPACING.sm }}>
           <AppButton title="Lưu mục tiêu" loading={savingTarget} onPress={() => void saveTarget()} style={{ flex: 1 }}/>
-          <AppButton title="Hủy" variant="outline" disabled={savingTarget} onPress={() => setEditingTarget(false)} style={{ flex: 1 }}/>
+          <AppButton title="Hủy" variant="outline" disabled={savingTarget} onPress={() => { setEditingTarget(false); onFormDirtyChange?.('target', false); }} style={{ flex: 1 }}/>
         </View>
       </View>}
       {!!goalMessage && <AppText variant="bodySmall" color={goalMessage.startsWith('Đã lưu') ? COLORS.primary : COLORS.danger}>{goalMessage}</AppText>}
 
       {offset === 0 && <>
-        <WaterForm compact onSaved={reload} onDirtyChange={onFormDirtyChange}/>
+        <WaterForm compact onSaved={reload} onDirtyChange={dirty => onFormDirtyChange?.('entry', dirty)}/>
       </>}
     </AppCard>}
     {loading && <AppText>Đang tải nhật ký nước…</AppText>}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Keyboard, Pressable, View } from "react-native";
 import { AppText, ScreenContainer, ScreenHeading } from "../../../components";
 import { COLORS, RADIUS, SPACING } from "../../../theme";
@@ -38,6 +38,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   }, [prefillKey]);
   const [addFormDirty, setAddFormDirty] = useState(false);
   const [waterFormDirty, setWaterFormDirty] = useState(false);
+  const waterDirtySources = useRef({ entry: false, target: false });
   const [addFormVersion, setAddFormVersion] = useState(0);
   const [internalEditing, setInternalEditing] = useState<Activity | null>(null);
   const [updatedActivity, setUpdatedActivity] = useState<Activity | null>(null);
@@ -60,9 +61,16 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     onAddFormDirtyChange?.(dirty, discardAddForm);
   }, [discardAddForm, onAddFormDirtyChange]);
 
-  const handleWaterFormDirtyChange = (dirty: boolean) => {
-    setWaterFormDirty(dirty);
-    onAddFormDirtyChange?.(dirty, () => setWaterFormDirty(false));
+  const clearWaterDirty = () => {
+    waterDirtySources.current = { entry: false, target: false };
+    setWaterFormDirty(false);
+  };
+
+  const handleWaterFormDirtyChange = (kind: "entry" | "target", dirty: boolean) => {
+    waterDirtySources.current[kind] = dirty;
+    const hasUnsavedWater = waterDirtySources.current.entry || waterDirtySources.current.target;
+    setWaterFormDirty(hasUnsavedWater);
+    onAddFormDirtyChange?.(hasUnsavedWater, clearWaterDirty);
   };
 
   const requestTabChange = (nextTab: "add" | "waterEntry" | "list" | "waterHistory" | "focus") => {
@@ -74,9 +82,9 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
       return;
     }
     if (waterFormDirty && nextTab !== "waterEntry") {
-      Alert.alert("Bạn đang ghi nước uống", "Rời form sẽ bỏ lượng nước chưa lưu. Bạn muốn tiếp tục không?", [
-        { text: "Tiếp tục ghi", style: "cancel" },
-        { text: "Bỏ nội dung", style: "destructive", onPress: () => { handleWaterFormDirtyChange(false); setTab(nextTab); } },
+      Alert.alert("Bạn đang chỉnh sửa nước uống", "Rời form sẽ bỏ thay đổi chưa lưu. Bạn muốn tiếp tục không?", [
+        { text: "Tiếp tục chỉnh sửa", style: "cancel" },
+        { text: "Bỏ thay đổi", style: "destructive", onPress: () => { clearWaterDirty(); onAddFormDirtyChange?.(false, clearWaterDirty); setTab(nextTab); } },
       ]);
       return;
     }

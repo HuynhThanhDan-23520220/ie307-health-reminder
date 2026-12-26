@@ -95,7 +95,7 @@ export const AppNavigator: React.FC<{ userId?: string }> = ({ userId }) => {
       'Bạn có nội dung chưa lưu',
       'Rời màn hình sẽ bỏ nội dung đang ghi. Bạn có muốn tiếp tục không?',
       [
-        { text: 'Tiếp tục ghi', style: 'cancel' },
+        { text: 'Tiếp tục chỉnh sửa', style: 'cancel' },
         {
           text: 'Bỏ nội dung',
           style: 'destructive',
