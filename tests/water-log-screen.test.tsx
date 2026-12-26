@@ -15,9 +15,12 @@ jest.mock('../src/features/water-log/waterRepo', () => ({
 }));
 
 const items: WaterLog[] = [
-  { id: 'w-1', user_id: 'u1', amount_ml: 250, occurred_at: '2026-12-23T01:00:00Z', source: 'notification', created_at: '' },
-  { id: 'w-2', user_id: 'u1', amount_ml: 500, occurred_at: '2026-12-23T03:00:00Z', source: 'manual', created_at: '' },
+  { id: 'w-1', amount_ml: 250, occurred_at: '2026-12-23T01:00:00Z', source: 'notification' },
+  { id: 'w-2', amount_ml: 500, occurred_at: '2026-12-23T03:00:00Z', source: 'manual' },
 ];
+
+const dayStart = new Date('2026-12-22T17:00:00Z');
+const dayEnd = new Date('2026-12-23T17:00:00Z');
 
 const wrap = (ui: React.ReactElement) => render(<LayoutProvider>{ui}</LayoutProvider>);
 
@@ -31,7 +34,7 @@ describe('WaterLogScreen (lịch sử)', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     jest.mocked(waterRepo.remove).mockResolvedValueOnce(undefined);
     jest.mocked(useWaterDay).mockReturnValue({
-      data: { dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items, total: 750, target: 2000 },
+      data: { start: dayStart, end: dayEnd, dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items, total: 750, target: 2000 },
       loading: false,
       error: '',
       reload: jest.fn(),
@@ -52,7 +55,7 @@ describe('WaterLogScreen (lịch sử)', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     jest.mocked(waterRepo.remove).mockRejectedValueOnce(new Error('offline'));
     jest.mocked(useWaterDay).mockReturnValue({
-      data: { dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items: [items[0]], total: 250, target: null },
+      data: { start: dayStart, end: dayEnd, dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items: [items[0]], total: 250, target: null },
       loading: false,
       error: '',
       reload: jest.fn(),
@@ -66,7 +69,7 @@ describe('WaterLogScreen (lịch sử)', () => {
 
   test('hiện trạng thái rỗng khi ngày chưa ghi nước', async () => {
     jest.mocked(useWaterDay).mockReturnValue({
-      data: { dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items: [], total: 0, target: 2000 },
+      data: { start: dayStart, end: dayEnd, dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items: [], total: 0, target: 2000 },
       loading: false,
       error: '',
       reload: jest.fn(),
@@ -83,9 +86,15 @@ describe('WaterLogScreen (mục tiêu nước)', () => {
   test('kiểm tra dữ liệu sai, lưu mục tiêu thành công và hủy', async () => {
     const reload = jest.fn();
     const onDirty = jest.fn();
-    jest.mocked(saveWaterTarget).mockResolvedValueOnce(undefined);
+    jest.mocked(saveWaterTarget).mockResolvedValueOnce({
+      user_id: 'u1',
+      daily_target_minutes: 30,
+      daily_water_target_ml: 2500,
+      created_at: '',
+      updated_at: '',
+    });
     jest.mocked(useWaterDay).mockReturnValue({
-      data: { dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items: [], total: 0, target: 2000 },
+      data: { start: dayStart, end: dayEnd, dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items: [], total: 0, target: 2000 },
       loading: false,
       error: '',
       reload,
@@ -115,7 +124,7 @@ describe('WaterLogScreen (mục tiêu nước)', () => {
   test('báo lỗi khi lưu mục tiêu thất bại', async () => {
     jest.mocked(saveWaterTarget).mockRejectedValueOnce(new Error('offline'));
     jest.mocked(useWaterDay).mockReturnValue({
-      data: { dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items: [], total: 0, target: null },
+      data: { start: dayStart, end: dayEnd, dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items: [], total: 0, target: null },
       loading: false,
       error: '',
       reload: jest.fn(),

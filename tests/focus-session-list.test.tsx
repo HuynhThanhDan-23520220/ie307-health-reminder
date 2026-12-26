@@ -14,16 +14,15 @@ jest.mock('../src/features/focus-session/focusSessionRepo', () => ({
 
 const session: FocusSessionRow = {
   id: 'fs-1',
-  user_id: 'u1',
   started_at: '2026-12-23T01:00:00Z',
   ended_at: '2026-12-23T02:00:00Z',
   work_duration_seconds: 1800,
   break_duration_seconds: 300,
   break_count: 1,
-  status: 'completed',
-  created_at: '2026-12-23T02:00:00Z',
-  updated_at: '2026-12-23T02:00:00Z',
+  request_id: 'req-1',
 };
+
+const dayEnd = new Date('2026-12-23T17:00:00Z');
 
 const wrap = (ui: React.ReactElement) => render(<LayoutProvider>{ui}</LayoutProvider>);
 
@@ -50,7 +49,10 @@ describe('FocusSessionListScreen', () => {
 
   test('hiện trạng thái rỗng khi ngày chưa có phiên tập trung', async () => {
     jest.mocked(useFocusDay).mockReturnValue({
-      data: { dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items: [] },
+      data: {
+        dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', end: dayEnd,
+        items: [], workSeconds: 0, breakSeconds: 0, breakCount: 0,
+      },
       loading: false,
       error: '',
       reload: jest.fn(),
@@ -64,7 +66,10 @@ describe('FocusSessionListScreen', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     jest.mocked(focusSessionRepo.remove).mockResolvedValueOnce(undefined);
     jest.mocked(useFocusDay).mockReturnValue({
-      data: { dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items: [session] },
+      data: {
+        dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', end: dayEnd,
+        items: [session], workSeconds: 1800, breakSeconds: 300, breakCount: 1,
+      },
       loading: false,
       error: '',
       reload: jest.fn(),
@@ -85,7 +90,10 @@ describe('FocusSessionListScreen', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     jest.mocked(focusSessionRepo.remove).mockRejectedValueOnce(new Error('offline'));
     jest.mocked(useFocusDay).mockReturnValue({
-      data: { dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', items: [session] },
+      data: {
+        dateKey: '2026-12-23', zone: 'Asia/Ho_Chi_Minh', end: dayEnd,
+        items: [session], workSeconds: 1800, breakSeconds: 300, breakCount: 1,
+      },
       loading: false,
       error: '',
       reload: jest.fn(),
