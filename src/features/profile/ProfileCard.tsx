@@ -48,12 +48,11 @@ export function ProfileCard({ userId }: { userId: string }) {
   const load = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
-    setLoading(true);
-    setError('');
-    setMessage('');
     try {
       const result = await readProfile(userId);
       if (!mounted.current) return;
+      setError('');
+      setMessage('');
       setProfile(result.profile);
       reset(toProfileForm(result.profile));
       if (!result.cacheSaved) setError('Đã đọc hồ sơ nhưng chưa đồng bộ được tùy chọn trên thiết bị.');
@@ -79,8 +78,8 @@ export function ProfileCard({ userId }: { userId: string }) {
 
   useEffect(() => {
     mounted.current = true;
-    void load();
-    return () => { mounted.current = false; };
+    const timer = setTimeout(() => { void load(); }, 0);
+    return () => { mounted.current = false; clearTimeout(timer); };
   }, [load]);
 
   async function save(values: ProfileFormValues) {
@@ -162,12 +161,14 @@ export function ProfileCard({ userId }: { userId: string }) {
       {!loading && !editing && (
         <View style={styles.actions}>
           {profile && <AppButton title="Chỉnh sửa hồ sơ" onPress={() => { reset(toProfileForm(profile)); setEditing(true); setError(''); setMessage(''); }} />}
-          <AppButton title={profile ? 'Tải lại hồ sơ' : 'Đọc hồ sơ'} variant="outline" onPress={() => { void load(); }} />
+          <AppButton title={profile ? 'Tải lại hồ sơ' : 'Đọc hồ sơ'} variant="outline" onPress={() => {
+            setLoading(true); setError(''); setMessage(''); void load();
+          }} />
         </View>
       )}
       {editing && (
         <View style={styles.section}>
-          <AppButton title="Lưu hồ sơ" loading={saving} disabled={saving} debounceMs={0} onPress={handleSubmit(save, invalidForm)} />
+          <AppButton title="Lưu hồ sơ" loading={saving} disabled={saving} debounceMs={0} onPress={() => { void handleSubmit(save, invalidForm)(); }} />
           <AppButton title="Hủy chỉnh sửa" variant="outline" disabled={saving} onPress={discardEdit} />
         </View>
       )}

@@ -98,12 +98,13 @@ test('lưu mục tiêu thành công thì cập nhật widget', async () => {
 test('đổi hồ sơ (múi giờ) thành công thì cập nhật widget', async () => {
   const profile = {
     user_id: 'u', display_name: null, avatar_url: null, birth_date: null, time_zone: 'Asia/Ho_Chi_Minh',
-    focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 5, created_at: '', updated_at: '',
+    focus_duration_minutes: 45, break_duration_minutes: 5, snooze_minutes: 5, quiet_hours: [], created_at: '', updated_at: '',
   };
   jest.mocked(supabase.from).mockReturnValue(chain({ data: [profile], error: null }));
   await updateProfile('u', {
     display_name: '', birth_date: '', time_zone: 'Asia/Ho_Chi_Minh',
     focus_duration_minutes: '45', break_duration_minutes: '5', snooze_minutes: '5',
+    quiet_hours: [],
   });
   expect(requestWidgetRefresh).toHaveBeenCalledTimes(1);
 });

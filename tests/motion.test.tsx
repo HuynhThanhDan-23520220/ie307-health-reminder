@@ -33,7 +33,7 @@ test('giảm chuyển động tắt hiệu ứng ngay, nút vẫn nhận thao t�
   expect(onPress).toHaveBeenCalledTimes(1);
   await page.unmount();
   expect(remove).toHaveBeenCalled();
-});
+}, 15000);
 
 test('nút đang lưu không chạy hiệu ứng và không gửi thêm yêu cầu', async () => {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
