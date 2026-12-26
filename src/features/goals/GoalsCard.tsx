@@ -31,12 +31,11 @@ export function GoalsCard({ userId }: { userId: string }) {
   const load = useCallback(async () => {
     if (pending.current) return;
     pending.current = true;
-    setLoading(true);
-    setError('');
-    setMessage('');
     try {
       const result = await readGoals(userId);
       if (!mounted.current) return;
+      setError('');
+      setMessage('');
       setGoal(result);
       reset(toGoalsForm(result));
       setEditing(false);
@@ -62,8 +61,8 @@ export function GoalsCard({ userId }: { userId: string }) {
 
   useEffect(() => {
     mounted.current = true;
-    void load();
-    return () => { mounted.current = false; };
+    const timer = setTimeout(() => { void load(); }, 0);
+    return () => { mounted.current = false; clearTimeout(timer); };
   }, [load]);
 
   async function save(values: GoalsFormValues) {
@@ -108,12 +107,14 @@ export function GoalsCard({ userId }: { userId: string }) {
           {goal !== undefined && <AppButton title={goal ? 'Chỉnh sửa mục tiêu' : 'Thiết lập mục tiêu'} onPress={() => {
             reset(toGoalsForm(goal)); setEditing(true); setMessage(''); setError('');
           }} />}
-          <AppButton title="Tải lại mục tiêu" variant="outline" onPress={() => { void load(); }} />
+          <AppButton title="Tải lại mục tiêu" variant="outline" onPress={() => {
+            setLoading(true); setError(''); setMessage(''); void load();
+          }} />
         </>
       )}
       {editing && (
         <>
-          <AppButton title="Lưu mục tiêu" loading={saving} disabled={saving} debounceMs={0} onPress={handleSubmit(save)} />
+          <AppButton title="Lưu mục tiêu" loading={saving} disabled={saving} debounceMs={0} onPress={() => { void handleSubmit(save)(); }} />
           <AppButton title="Hủy sửa mục tiêu" variant="outline" disabled={saving} onPress={discardEdit}/>
         </>
       )}

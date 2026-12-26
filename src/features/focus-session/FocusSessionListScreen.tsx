@@ -140,9 +140,6 @@ export function FocusSessionEditor({ session, zone, disabled = false, onCancel, 
     {header}
     <AppCard tone="mint" style={{ gap: SPACING.sm }}>
     <AppText variant="subtitle" weight="bold">Sửa phiên tập trung</AppText>
-    <AppText variant="bodySmall" color={COLORS.textSecondary}>
-      Thời gian phiên: {new Date(session.started_at).toLocaleString('vi-VN', { ...(zone ? { timeZone: zone } : {}) })} – {new Date(session.ended_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) })}
-    </AppText>
     <AppText weight="600">Tổng thời gian tập trung (giây)</AppText>
     <AppInput value={work} onChangeText={setWork} keyboardType="number-pad" accessibilityLabel="Tổng thời gian tập trung, giây" editable={!saving && !disabled}/>
     <AppText weight="600">Tổng thời gian nghỉ (giây)</AppText>

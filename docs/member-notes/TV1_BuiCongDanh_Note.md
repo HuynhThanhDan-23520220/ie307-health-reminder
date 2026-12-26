@@ -4,13 +4,13 @@
 
 Trang chủ dùng các thành phần chung trong `src/components`, màu sắc và kích thước từ `src/theme`. Không cần migration, bảng huy hiệu hay quyền mới. Quy tắc dữ liệu theo mục 5–7 của [DoAn_TrienKhai_db.md](./DoAn_TrienKhai_db.md).
 
-| Khu vực | Nguồn và cách tính |
-| --- | --- |
-| Vận động | `activityRepo.listForDashboard` phân trang. Cộng `activities.duration_minutes` theo ngày của `occurred_at`. So sánh tuần từ thứ Hai đến cùng thứ của tuần trước. |
-| Nước uống | Cộng `water_logs.amount_ml` theo `occurred_at`. Chỉ dùng `goals.daily_water_target_ml` làm mục tiêu nước. |
-| Tập trung | Nhóm `focus_sessions` theo `started_at`. Tính riêng số phiên, giây tập trung, giây nghỉ và số lượt nghỉ. Chỉ nhật ký vận động đã ghi mới đóng góp vào số phút vận động. |
+| Khu vực    | Nguồn và cách tính                                                                                                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vận động   | `activityRepo.listForDashboard` phân trang. Cộng `activities.duration_minutes` theo ngày của `occurred_at`. So sánh tuần từ thứ Hai đến cùng thứ của tuần trước.                            |
+| Nước uống  | Cộng `water_logs.amount_ml` theo `occurred_at`. Chỉ dùng `goals.daily_water_target_ml` làm mục tiêu nước.                                                                                   |
+| Tập trung  | Nhóm `focus_sessions` theo `started_at`. Tính riêng số phiên, giây tập trung, giây nghỉ và số lượt nghỉ. Chỉ nhật ký vận động đã ghi mới đóng góp vào số phút vận động.                     |
 | Lịch tháng | Tái sử dụng tổng phút theo ngày. Ô đậm đánh dấu ngày đạt ít nhất 100% mục tiêu vận động. Ngày tương lai hiển thị dấu gạch. Chỉ tải thêm nước và phiên khi mở tháng, có thể thử lại khi lỗi. |
-| Chuỗi | Tối thiểu 80% mục tiêu, làm tròn lên đến phút. Nếu hôm nay chưa đạt thì vẫn giữ chuỗi đến hết hôm qua. |
+| Chuỗi      | Tối thiểu 80% mục tiêu, làm tròn lên đến phút. Nếu hôm nay chưa đạt thì vẫn giữ chuỗi đến hết hôm qua.                                                                                      |
 
 Dùng `profiles.time_zone`, dự phòng bằng múi giờ thiết bị. Khoảng thống kê bắt đầu lúc 0 giờ ngày đầu tháng và kết thúc trước 0 giờ đầu tháng sau, hoặc trước 0 giờ ngày mai cho tháng hiện tại. Các mốc được chuyển sang UTC khi truy vấn.
 
@@ -32,7 +32,7 @@ Hai mục tiêu độc lập. Khi giá trị là `NULL`, vẫn hiển thị số
 
 TV3 có thể mở `ActivityLogTab` với `prefillMinutes`, `activityType` và `quickEntryId`. TV4 dùng liên kết `littlesteps://log?prefillMinutes=5&activityType=stretch`. Trang chủ tải lại khi nhận focus, khi ứng dụng trở lại foreground và khi sang ngày mới.
 
-## Rà soát Nhật ký sức khỏe
+## Rà soát Nhật ký
 
 - Tab chính gồm Ghi vận động, Ghi nước và Xem nhật ký. Trong Xem nhật ký có Vận động và Tập trung.
 - Ghi nước thủ công có ba nút 100, 200 và 300 ml theo khung TV3. Có thể nhập 250 ml vào ô lượng nước. Các nút trên thông báo dùng cấu hình riêng.

@@ -20,6 +20,29 @@ type Props = ActivityLogScreenProps & {
   onFocusEditChange?: (editing: boolean, discard?: () => void) => void;
 };
 
+function ActivityTabSelector({ label, active, onPress, compact = false }: {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+  compact?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={{
+        flex: 1, minHeight: 48, justifyContent: "center", alignItems: "center",
+        paddingHorizontal: SPACING.xs, paddingVertical: SPACING.sm,
+        borderRadius: RADIUS.md, backgroundColor: active ? COLORS.primary : "transparent",
+      }}
+    >
+      <AppText variant={compact ? "bodySmall" : "body"} weight="600" align="center"
+        color={active ? COLORS.textOnPrimary : COLORS.textPrimary}>{label}</AppText>
+    </Pressable>
+  );
+}
+
 export default function ActivityLogScreen({ navigation, route, editingActivity, onEditingActivityChange, onAddFormDirtyChange, onFocusEditChange }: Props) {
   const prefillMinutes = route.params?.prefillMinutes;
   const prefillKey = JSON.stringify([prefillMinutes, route.params?.activityType, route.params?.quickEntryId, route.params?.openWaterLog, route.params?.openWaterHistory]);
@@ -53,15 +76,6 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
   useEffect(() => {
     onFocusEditChange?.(editingFocus !== null, discardFocusEdit);
   }, [discardFocusEdit, editingFocus, onFocusEditChange]);
-
-  // Người dùng tự đổi tab thì bỏ yêu cầu mở tab Nước của deep link (Widget/thông báo), để lần
-  // chạm sau với cùng link vẫn được nhận là yêu cầu mới và chuyển đúng tab, kể cả khi màn hình
-  // đang mở sẵn (lúc đó sự kiện focus không chạy nên tham số không tự được xóa).
-  const openWaterLog = route.params?.openWaterLog;
-  const chooseTab = useCallback((nextTab: "add" | "list" | "water" | "focus") => {
-    if (openWaterLog) navigation.setParams({ openWaterLog: undefined });
-    setTab(nextTab);
-  }, [openWaterLog, navigation, setTab]);
 
   const discardAddForm = useCallback((nextTab: "add" | "waterEntry" | "list" | "waterHistory" | "focus" = "add") => {
     navigation.setParams({ prefillMinutes: undefined, activityType: undefined, quickEntryId: undefined });
@@ -143,34 +157,19 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
     return unsubscribe;
   }, [navigation, route.params?.openWaterHistory, route.params?.openWaterLog, setTab]);
 
-  const selector = (label: string, active: boolean, onPress: () => void, compact = false) => (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={{
-        flex: 1, minHeight: 48, justifyContent: "center", alignItems: "center",
-        paddingHorizontal: SPACING.xs, paddingVertical: SPACING.sm,
-        borderRadius: RADIUS.md, backgroundColor: active ? COLORS.primary : "transparent",
-      }}
-    >
-      <AppText variant={compact ? "bodySmall" : "body"} weight="600" align="center"
-        color={active ? COLORS.textOnPrimary : COLORS.textPrimary}>{label}</AppText>
-    </Pressable>
-  );
   const header = (
     <View style={{ gap: SPACING.sm, marginBottom: SPACING.md }}>
-      <ScreenHeading title="Nhật ký sức khỏe" />
+      <ScreenHeading title="Nhật ký" />
       <View style={{ flexDirection: "row", padding: SPACING.xs, backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.xl }}>
-        {selector("Ghi vận động", tab === "add", showActivityEntry)}
-        {selector("Ghi nước", tab === "waterEntry", () => { Keyboard.dismiss(); showActivityList("waterEntry"); })}
-        {selector("Xem nhật ký", tab === "list" || tab === "waterHistory" || tab === "focus", () => showActivityList())}
+        <ActivityTabSelector label="Ghi vận động" active={tab === "add"} onPress={showActivityEntry}/>
+        <ActivityTabSelector label="Ghi nước" active={tab === "waterEntry"} onPress={() => { Keyboard.dismiss(); showActivityList("waterEntry"); }}/>
+        <ActivityTabSelector label="Xem nhật ký" active={tab === "list" || tab === "waterHistory" || tab === "focus"} onPress={() => showActivityList()}/>
       </View>
       {(tab === "list" || tab === "waterHistory" || tab === "focus") && (
         <View style={{ flexDirection: "row", gap: SPACING.xs, padding: SPACING.xs, backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.lg }}>
-          {selector("Vận động", tab === "list", () => showActivityList("list"), true)}
-          {selector("Nước", tab === "waterHistory", () => showActivityList("waterHistory"), true)}
-          {selector("Tập trung", tab === "focus", () => showActivityList("focus"), true)}
+          <ActivityTabSelector label="Vận động" active={tab === "list"} onPress={() => showActivityList("list")} compact/>
+          <ActivityTabSelector label="Nước" active={tab === "waterHistory"} onPress={() => showActivityList("waterHistory")} compact/>
+          <ActivityTabSelector label="Tập trung" active={tab === "focus"} onPress={() => showActivityList("focus")} compact/>
         </View>
       )}
     </View>
@@ -200,7 +199,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
           )}
           {editing && <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: COLORS.background }}>
             <EditActivityScreen
-              header={<View style={{ marginBottom: SPACING.md }}><ScreenHeading title="Nhật ký sức khỏe" /><AppText variant="heading" weight="bold" accessibilityRole="header">Sửa vận động</AppText></View>}
+              header={<View style={{ marginBottom: SPACING.md }}><ScreenHeading title="Nhật ký" /><AppText variant="heading" weight="bold" accessibilityRole="header">Sửa vận động</AppText></View>}
               activity={editing}
               onDone={(values) => {
                 setUpdatedActivity({

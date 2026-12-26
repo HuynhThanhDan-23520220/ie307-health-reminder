@@ -141,7 +141,7 @@ test('đổi tab cập nhật tiêu đề và chỉ đánh dấu một mục đa
   await renderDashboard();
   for (const [label, title] of [
     ['Trang chủ', 'LittleSteps'],
-    ['Nhật ký', 'Nhật ký sức khỏe'],
+    ['Nhật ký', 'Nhật ký'],
     ['Lịch nhắc', 'Lịch nhắc'],
     ['Tài khoản', 'Tài khoản'],
     ['Trang chủ', 'LittleSteps'],
@@ -393,8 +393,8 @@ test('rời Nhật ký khi chưa lưu phải hỏi trước, chỉ xóa bản nh
   await fireEvent.press(screen.getByRole('button', { name: /^Nhật ký, tab/ }));
   await fireEvent.changeText(await screen.findByPlaceholderText(note), 'Bản nháp');
   await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
-  expect(alert.mock.calls[0][0]).toBe('Bạn có vận động chưa lưu');
-  expect(alert.mock.calls[0][2]).toContainEqual({ text: 'Tiếp tục ghi', style: 'cancel' });
+  expect(alert.mock.calls[0][0]).toBe('Bạn có nội dung chưa lưu');
+  expect(alert.mock.calls[0][2]).toContainEqual({ text: 'Tiếp tục chỉnh sửa', style: 'cancel' });
   expect(screen.getByPlaceholderText(note)).toHaveDisplayValue('Bản nháp');
 
   await fireEvent.press(screen.getByRole('button', { name: /^Trang chủ, tab/ }));
@@ -862,7 +862,7 @@ test.each(['thêm', 'sửa'])('mở liên kết khi đang %s vận động phả
   if (!onUrl) throw new Error('Chưa đăng ký nhận liên kết');
   await act(async () => { onUrl({ url: 'littlesteps://log?prefillMinutes=5&activityType=stretch' }); });
   expect(screen.getByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Bản nháp');
-  expect(alert.mock.calls[0][2]).toContainEqual({ text: 'Tiếp tục ghi', style: 'cancel' });
+  expect(alert.mock.calls[0][2]).toContainEqual({ text: 'Tiếp tục chỉnh sửa', style: 'cancel' });
   const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ nội dung');
   expect(discard?.onPress).toBeDefined();
   await act(() => { discard?.onPress?.(); });
@@ -941,7 +941,7 @@ test('liên kết Widget openWaterLog=true khi đang ghi dở vận động ph�
   await fireEvent.changeText(await screen.findByPlaceholderText('Ví dụ: đi bộ quanh công viên'), 'Bản nháp');
   await openLink(listen, 'littlesteps://log?openWaterLog=true');
   expect(screen.getByPlaceholderText('Ví dụ: đi bộ quanh công viên')).toHaveDisplayValue('Bản nháp');
-  expect(alert.mock.calls[0][0]).toBe('Bạn có vận động chưa lưu');
+  expect(alert.mock.calls[0][0]).toBe('Bạn có nội dung chưa lưu');
   const discard = alert.mock.calls[0][2]?.find(button => button.text === 'Bỏ nội dung');
   await act(() => { discard?.onPress?.(); });
   expect(await screen.findByRole('tab', { name: 'Ghi nước', selected: true })).toBeOnTheScreen();

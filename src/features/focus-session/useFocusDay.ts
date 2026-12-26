@@ -8,6 +8,7 @@ export function useFocusDay(userId: string, offset = 0, revision = 0) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const request = useRef(0);
+  const activeRevision = useRef(revision);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reload = useCallback(function load() {
     const current = ++request.current;
@@ -22,6 +23,7 @@ export function useFocusDay(userId: string, offset = 0, revision = 0) {
     }).finally(() => { if (current === request.current) setLoading(false); });
   }, [userId, offset]);
   useFocusEffect(useCallback(() => {
+    activeRevision.current = revision;
     reload();
     const app = AppState.addEventListener('change', state => { if (state === 'active') reload(); });
     return () => { request.current++; clearTimeout(timer.current); app.remove(); };

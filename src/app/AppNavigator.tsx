@@ -215,7 +215,7 @@ export const AppNavigator: React.FC<{ userId?: string }> = ({ userId }) => {
             component={ActivityLogTab}
             options={{
               title: 'Nhật ký',
-              headerTitle: 'Nhật ký sức khỏe',
+              headerTitle: 'Nhật ký',
             }}
           />
           <Tab.Screen
