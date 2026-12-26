@@ -110,7 +110,7 @@ export default function ActivityListScreen({ header, onEdit, updatedActivity }: 
             <AppCard tone="mint" style={{
               flexDirection: "row", alignItems: "center", gap: SPACING.md,
               overflow: "hidden",
-            }}>
+              }}>
               <View pointerEvents="none" style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 30 }}>
                 <Meadow />
               </View>
@@ -141,9 +141,7 @@ export default function ActivityListScreen({ header, onEdit, updatedActivity }: 
                 title={value === "day" ? "Ngày" : value === "week" ? "Tuần" : "Tháng"}
                 variant={period === value ? "primary" : "outline"} onPress={() => changePeriod(value)} />)}
             </View>
-            <AppText variant="bodySmall" color={COLORS.textSecondary}>
-              {periodLabel ? (period === "day" ? `Ngày ${periodLabel.slice(8, 10)}/${periodLabel.slice(5, 7)}/${periodLabel.slice(0, 4)}` : periodLabel) : ""}
-            </AppText>
+            <AppText variant="subtitle" weight="bold">Nhật ký vận động</AppText>
             <HistoryDateNavigation
               onPrevious={() => setPeriodOffset(value => value - 1)}
               onNext={() => setPeriodOffset(value => Math.min(0, value + 1))}
@@ -152,7 +150,7 @@ export default function ActivityListScreen({ header, onEdit, updatedActivity }: 
               currentDisabled={periodOffset === 0}
             />
             <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>Loại vận động</AppText>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING.xs }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING.xs, marginBottom: SPACING.sm }}>
               <HistoryFilter label="Tất cả" active={typeFilter === "all"} onPress={() => setTypeFilter("all")} />
               {activityTypeSchema.options.map(value => <HistoryFilter key={value} label={ACTIVITY_TYPE_LABELS[value]}
                 active={typeFilter === value} onPress={() => setTypeFilter(value)} />)}

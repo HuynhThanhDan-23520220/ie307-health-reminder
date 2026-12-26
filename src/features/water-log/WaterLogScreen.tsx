@@ -10,6 +10,8 @@ import { useWaterDay } from './useWaterDay';
 import { WaterForm } from './WaterForm';
 import { waterRepo, type WaterLog } from './waterRepo';
 import Trash2 from 'lucide-react-native/icons/trash-2';
+import { Meadow } from '@/components/common/Meadow';
+import Clock from 'lucide-react-native/icons/clock';
 
 export function WaterLogScreen({ header, historyOnly = false, onFormDirtyChange }: { header?: ReactNode; historyOnly?: boolean; onFormDirtyChange?: (dirty: boolean) => void } = {}) {
   const { user } = useAuth();
@@ -34,9 +36,7 @@ function WaterJournal({ userId, header, historyOnly, onFormDirtyChange }: { user
   const visibleItems = data?.items.filter(item => !deletedIds.includes(item.id)) ?? [];
   const visibleTotal = visibleItems.reduce((sum, item) => sum + item.amount_ml, 0);
 
-  useEffect(() => {
-    if (data && !editingTarget) setTargetDraft(data.target?.toString() ?? '');
-  }, [data?.target, editingTarget]);
+  
 
   async function saveTarget() {
     if (goalBusy.current) return;
@@ -108,19 +108,23 @@ function WaterJournal({ userId, header, historyOnly, onFormDirtyChange }: { user
     {loading && <AppText>Đang tải nhật ký nước…</AppText>}
     {!!error && <><AppText color={COLORS.danger}>{error}</AppText><AppButton title="Tải lại nhật ký nước" onPress={reload}/></>}
     {!!message && <AppText color={COLORS.danger}>{message}</AppText>}
-    {historyOnly && data && <AppCard tone="mint" style={{ gap: SPACING.sm }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md }}>
-        <View style={{ flex: 1, gap: SPACING.sm }}>
+    {historyOnly && data && <AppCard tone="mint" style={{
+              flexDirection: "row", alignItems: "center", gap: SPACING.md,
+              overflow: "hidden",
+              }}>
+        <View pointerEvents="none" style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 30 }}>
+                        <Meadow />
+                      </View>
+        <View style={{ flex: 1, gap: SPACING.xs, marginBottom: SPACING.lg }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}>
-            <Droplet color={COLORS.hydration} size={24} accessible={false}/>
-            <AppText variant="subtitle" weight="bold" color={COLORS.hydration}>Nước uống {offset === 0 ? 'hôm nay' : data.dateKey}</AppText>
+            <Droplet color={COLORS.hydration} size={16} accessible={false}/>
+            <AppText variant="bodySmall" weight="600" color={COLORS.hydration}>Nước uống {offset === 0 ? 'hôm nay' : `· ${data.dateKey}`}</AppText>
           </View>
           <AppText variant="heading" weight="bold" color={COLORS.hydration}>{visibleTotal} / {data.target ?? '—'} ml</AppText>
           <WaterProgressLine total={visibleTotal} target={data.target}/>
-          <AppText variant="bodySmall" color={COLORS.textSecondary}>{data.target ? `${Math.round(visibleTotal / data.target * 100)}% mục tiêu nước · ` : ''}{visibleItems.length} lần ghi</AppText>
+          <AppText variant="bodySmall" weight="600" color={COLORS.textSecondary}>{data.target ? `${Math.round(visibleTotal / data.target * 100)}% mục tiêu nước · ` : ''}{visibleItems.length} lần ghi</AppText>
         </View>
         <Image source={require('../../../assets/brand/icon.png')} accessible={false} style={{ width: 64, height: 64, borderRadius: RADIUS.xl }}/>
-      </View>
     </AppCard>}
     {historyOnly && <>
     <AppText variant="subtitle" weight="bold">Nhật ký nước uống</AppText>
@@ -135,8 +139,19 @@ function WaterJournal({ userId, header, historyOnly, onFormDirtyChange }: { user
     {data && <>
       {!visibleItems.length && <AppText>Chưa ghi nước uống trong ngày này.</AppText>}
       {visibleItems.map(item => <AppCard key={item.id} tone="plain" style={{ gap: SPACING.sm }}>
-        <AppText weight="bold" color={COLORS.hydration}>{item.amount_ml} ml</AppText>
-        <AppText>{new Date(item.occurred_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', ...(data.zone ? { timeZone: data.zone } : {}) })}</AppText>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACING.sm }}>
+              <View style={{
+                flexDirection: "row", alignItems: "center", gap: SPACING.xs,
+                backgroundColor: COLORS.warningLight, borderRadius: RADIUS.full,
+                paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs,
+              }}>
+                <Clock size={16} color={COLORS.warning} accessible={false} />
+                <AppText variant="bodySmall" weight="600" color={COLORS.warning}>
+                {new Date(item.occurred_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', ...(data.zone ? { timeZone: data.zone } : {}) })}
+                </AppText>
+              </View>
+              <AppText variant="title" weight="bold">{item.amount_ml} ml</AppText>
+            </View>
         <AppText color={COLORS.textSecondary}>Nguồn: {item.source === 'notification' ? 'Thông báo' : 'Ghi thủ công'}</AppText>
         <AppButton title="Xóa" icon={responsive.useTwoColumnRow ? Trash2 : undefined} variant="softDanger" disabled={deleting} onPress={() => remove(item)} style={{ paddingHorizontal: SPACING.xs, minHeight: 48 }}/>
       </AppCard>)}
@@ -147,7 +162,7 @@ function WaterJournal({ userId, header, historyOnly, onFormDirtyChange }: { user
 
 function WaterProgressLine({ total, target }: { total: number; target: number | null }) {
   const percentage = target ? Math.max(0, Math.min(100, total / target * 100)) : 0;
-  const width = useRef(new Animated.Value(0)).current;
+  const [width] = useState(() => new Animated.Value(0));  
   useEffect(() => {
     const animation = Animated.timing(width, { toValue: percentage, duration: 650, easing: Easing.out(Easing.cubic), useNativeDriver: false });
     animation.start();
