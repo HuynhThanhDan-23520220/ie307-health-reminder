@@ -153,7 +153,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
 
   const header = (
     <View style={{ gap: SPACING.sm, marginBottom: SPACING.md }}>
-      <ScreenHeading title="Nhật ký sức khỏe" />
+      <ScreenHeading title="Nhật ký" />
       <View style={{ flexDirection: "row", padding: SPACING.xs, backgroundColor: COLORS.surfaceMuted, borderRadius: RADIUS.xl }}>
         <ActivityTabSelector label="Ghi vận động" active={tab === "add"} onPress={showActivityEntry}/>
         <ActivityTabSelector label="Ghi nước" active={tab === "waterEntry"} onPress={() => { Keyboard.dismiss(); showActivityList("waterEntry"); }}/>
@@ -193,7 +193,7 @@ export default function ActivityLogScreen({ navigation, route, editingActivity, 
           )}
           {editing && <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: COLORS.background }}>
             <EditActivityScreen
-              header={<View style={{ marginBottom: SPACING.md }}><ScreenHeading title="Nhật ký sức khỏe" /><AppText variant="heading" weight="bold" accessibilityRole="header">Sửa vận động</AppText></View>}
+              header={<View style={{ marginBottom: SPACING.md }}><ScreenHeading title="Nhật ký" /><AppText variant="heading" weight="bold" accessibilityRole="header">Sửa vận động</AppText></View>}
               activity={editing}
               onDone={(values) => {
                 setUpdatedActivity({

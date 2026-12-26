@@ -141,7 +141,7 @@ test('đổi tab cập nhật tiêu đề và chỉ đánh dấu một mục đa
   await renderDashboard();
   for (const [label, title] of [
     ['Trang chủ', 'LittleSteps'],
-    ['Nhật ký', 'Nhật ký sức khỏe'],
+    ['Nhật ký', 'Nhật ký'],
     ['Lịch nhắc', 'Lịch nhắc'],
     ['Tài khoản', 'Tài khoản'],
     ['Trang chủ', 'LittleSteps'],
